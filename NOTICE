@@ -1,0 +1,18 @@
+dcdc-phys-check
+Copyright 2026 深圳市微唐工业技术有限公司
+Shenzhen Weitang Industrial Technology Co., Ltd.
+
+This product includes software developed at
+深圳市微唐工业技术有限公司 (Shenzhen Weitang Industrial Technology Co., Ltd.).
+
+Unified Social Credit Code: 91440300MADFLBWG3U
+
+Licensed under the Apache License, Version 2.0. See the LICENSE file
+for the full text of the license.
+
+--------------------------------------------------------------------------
+Third-party components
+
+  shapely  - BSD 3-Clause License
+             Copyright (c) Sean Gillies and contributors
+             https://github.com/shapely/shapely

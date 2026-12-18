@@ -1,0 +1,103 @@
+# DCDC 布局核查规则集
+# 版本: v0.1.0
+# 日期: 2026-12-18
+# 性质: 规则数据，不是代码。公开仓 dcdc-phys-check/rules/checks.yaml 与本文件同源，改动需两边同步并升版本。
+#
+# 判据分两类:
+#   structural - 只判"有/无、连/断、共/不共"，二值结论，不需要任何数值阈值
+#   numeric    - 输出数值，需要阈值才能判 PASS/FAIL
+#
+# threshold 为 null 表示未标定: 只输出数值，verdict 固定 INFO。
+# 硬规定: 未标定项不得伪装成 PASS。
+
+meta:
+  schema: 1
+  calibrated: false
+  scope: DCDC 电源段（buck / boost / 多相）的布局几何核查
+  identify_by: 网络命名约定 + 拓扑连通性（不读任何手册内容）
+  out_of_scope:
+    - 瞬态计算（开关损耗、纹波、环路相位裕度、负载阶跃 Droop、蒙特卡洛容差）
+    - 器件参数驱动的一切计算（不读手册参数表、不建器件模型、不算热耗散）
+    - 手册 → 符号/封装的生成与对账
+    - EMI 频谱、S 参数、IR-Drop 场求解
+  threshold_priority:
+    - 器件厂商 layout guide（须记页码）
+    - IPC 或公开行业值（须记条款）
+    - 案例分布标定（P2 阶段，标定前不判定）
+
+checks:
+  - id: G1
+    name: 输入功率回路（hot loop）
+    type: numeric
+    metric: hot_loop
+    outputs: [loop_path_mm, loop_area_mm2]
+    failure_mode: 开关 di/dt 在寄生电感上产生尖峰，表现为 MOS 电压过冲、EMI 超标
+    threshold: { loop_area_mm2: null, loop_path_mm: null }
+    basis: uncalibrated
+
+  - id: G2
+    name: SW 节点铜皮
+    type: numeric
+    metric: sw_node
+    outputs: [sw_area_mm2, sw_perimeter_mm, sw_gnd_overlap_mm2]
+    failure_mode: SW 是 dv/dt 最大点，铜皮越大辐射与容性耦合越强
+    threshold: { sw_area_mm2: null, sw_gnd_overlap_mm2: null }
+    basis: uncalibrated
+
+  - id: G3
+    name: 地平面连续性
+    type: structural
+    metric: gnd_continuity
+    outputs: [gnd_island_count, cross_split_count]
+    failure_mode: 回流被迫绕行形成大环路，表现为共模辐射与地弹
+    rule: gnd_island_count > 1 || cross_split_count > 0 → FAIL
+    basis: 拓扑连通性
+
+  - id: G4
+    name: 功率地回路
+    type: mixed
+    metric: pgnd_path
+    outputs: [pgnd_path_mm, detour_ratio, crosses_other_net, layer_changes]
+    failure_mode: 地回路寄生电感抬高源极电位，等效削弱驱动、加重尖峰
+    structural_rule: crosses_other_net == true || layer_changes >= 2 → FAIL
+    threshold: { detour_ratio: null }
+    basis: 拓扑连通性（结构部分）/ uncalibrated（数值部分）
+
+  - id: G5
+    name: 功率路径最小宽度
+    type: mixed
+    metric: min_width
+    outputs: [min_width_mm, required_width_mm, width_ratio, isolated_neck]
+    failure_mode: 局部收窄成为热点与保险丝点，大电流下温升失控
+    structural_rule: isolated_neck == true → WARN
+    threshold: { width_ratio: null }
+    basis: uncalibrated（required_width_mm 按公开载流表计算，须记来源）
+    note: 线宽/间距的设计规则本身归 EDA 的 DRC，本项只查"几何事实与所需能力的差距"
+
+  - id: G6
+    name: 反馈采样点
+    type: mixed
+    metric: fb_tap
+    outputs: [fb_downstream_of_caps, fb_parallel_sw_mm, fb_cross_sw]
+    failure_mode: 采样点被输出电容前移或被 SW 耦合，导致稳态误差与抖动
+    structural_rule: fb_downstream_of_caps == false || fb_cross_sw == true → FAIL
+    threshold: { fb_parallel_sw_mm: null }
+    basis: 拓扑连通性（结构部分）/ uncalibrated（数值部分）
+
+  - id: G7
+    name: 电感下方铺铜
+    type: structural
+    metric: under_inductor
+    outputs: [copper_layers, slotted]
+    failure_mode: 整片铜在电感下方形成涡流与额外损耗，并加剧辐射
+    rule: copper_layers > 0 && slotted == false → WARN
+    basis: 几何投影
+
+  - id: G8
+    name: 开尔文采样
+    type: structural
+    metric: kelvin
+    outputs: [kelvin_pair_count, shared_segment]
+    failure_mode: 共段引入铜阻误差，小阻值检流时误差可达数十个百分点
+    rule: kelvin_pair_count < 2 || shared_segment == true → FAIL
+    basis: 拓扑连通性

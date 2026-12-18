@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dcdc-phys-check"
+version = "0.1.0"
+description = "DCDC 布局体检器：对嘉立创 EDA 工程的 DCDC 段做可量化的布局核查"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+authors = [{ name = "Shenzhen Weitang Industrial Technology Co., Ltd.", email = "48734839@qq.com" }]
+keywords = ["eda", "dcdc", "pcb", "layout", "jlc", "lceda"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: OS Independent",
+]
+dependencies = ["shapely>=2.0"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+dcdc-check = "dcdc_phys_check.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

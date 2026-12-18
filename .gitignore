@@ -1,0 +1,20 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.idea/
+.vscode/
+*.log
+
+# 样例工程原件不入库：只保留说明、校验值与期望输出
+examples/**/*.eprj3
+examples/**/*.epro
+examples/**/*.pdf
