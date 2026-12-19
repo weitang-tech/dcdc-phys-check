@@ -30,10 +30,11 @@ checks:
     name: 输入功率回路（hot loop）
     type: numeric
     metric: hot_loop
-    outputs: [loop_path_mm, loop_area_mm2]
+    outputs: [loop_path_mm, loop_area_mm2, loop_via_count, candidate_loops]
     failure_mode: 开关 di/dt 在寄生电感上产生尖峰，表现为 MOS 电压过冲、EMI 超标
     threshold: { loop_area_mm2: null, loop_path_mm: null }
     basis: uncalibrated
+    note: 第一版只算输入热回路；输出回路、回路寄生电感不在本项
 
   - id: G2
     name: SW 节点铜皮
