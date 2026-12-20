@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dcdc-phys-check"
-version = "0.1.0"
-description = "DCDC 布局体检器：对嘉立创 EDA 工程的 DCDC 段做可量化的布局核查"
+version = "0.2.0"
+description = "DCDC 电源段布局几何核查：输入/输出热回路路径、围合面积与过孔度量"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "Apache-2.0" }

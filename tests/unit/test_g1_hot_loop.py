@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import sys
 import unittest
 from pathlib import Path
@@ -10,6 +11,7 @@ _ROOT = Path(__file__).resolve().parent.parent.parent
 _SRC = _ROOT / "src"
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
+
 
 from dcdc_phys_check.metrics import g1_hot_loop  # noqa: E402
 
@@ -49,6 +51,30 @@ def _r1_board(with_via: bool = False) -> dict:
 
 
 ROLES = {"ic": "U1", "input_caps": ["C1"], "sw_net": "SW", "vin_net": "VIN", "gnd_net": "GND"}
+ROLES_OUT = {"ic": "U1", "inductor": "L1", "out_caps": ["C1"], "sw_net": "SW",
+             "vout_net": "VOUT", "gnd_net": "GND"}
+
+
+def _output_board() -> dict:
+    return {
+        "components": [
+            {"designator": "U1", "pads": [
+                {"number": "2", "net": "VIN", "x": -1.0, "y": 1.5},
+                {"number": "3", "net": "SW", "x": -0.2, "y": 0.8},
+                {"number": "4", "net": "GND", "x": 0.5, "y": 2.5}]},
+            {"designator": "L1", "pads": [
+                {"number": "2", "net": "SW", "x": 0.0, "y": 0.0},
+                {"number": "1", "net": "VOUT", "x": 3.0, "y": 0.0}]},
+            {"designator": "C1", "pads": [
+                {"number": "2", "net": "VOUT", "x": 5.0, "y": 1.5},
+                {"number": "1", "net": "GND", "x": 3.5, "y": 3.5}]},
+        ],
+        "lines": [
+            {"net": "VOUT", "layer": "1", "width": 1.0, "x1": 3.0, "y1": 0.0, "x2": 5.0, "y2": 1.5},
+            {"net": "GND", "layer": "1", "width": 1.0, "x1": 0.5, "y1": 2.5, "x2": 3.5, "y2": 3.5},
+        ],
+        "vias": [], "pours": [],
+    }
 
 
 class TestG1HotLoop(unittest.TestCase):
@@ -78,6 +104,7 @@ class TestG1HotLoop(unittest.TestCase):
         self.assertAlmostEqual(res["loop_path_mm"], 30.0, delta=TOL)
 
     def test_self_intersecting(self) -> None:
+        # 锚点顺序围成蝴蝶结（对角线交叉），面积分支应判自交
         anchors = [
             {"x": 0.0, "y": 0.0}, {"x": 2.5, "y": 0.0}, {"x": 5.0, "y": 0.0},
             {"x": 0.0, "y": 10.0}, {"x": 5.0, "y": 10.0},
@@ -100,6 +127,7 @@ class TestG1HotLoop(unittest.TestCase):
         self.assertEqual(res["error"], "invalid_input")
 
     def test_pour_covers_same_net(self) -> None:
+        # VIN 段无走线，靠铺铜连通；铺铜内按可见性最短路计长度（矩形内垂直 10 mm）
         board = {
             "components": [
                 {"designator": "U1", "pads": [
@@ -123,15 +151,92 @@ class TestG1HotLoop(unittest.TestCase):
         }
         res = g1_hot_loop.analyze(board, ROLES)
         self.assertTrue(res["ok"])
-        self.assertAlmostEqual(res["loop_path_mm"], 20.0, delta=TOL)
+        self.assertAlmostEqual(res["loop_path_mm"], 30.0, delta=TOL)
         self.assertAlmostEqual(res["loop_area_mm2"], 50.0, delta=TOL)
 
+    def test_cross_island_uses_via_bridge(self) -> None:
+        # 顶层上下两块 GND 铜皮被槽隔开；底层大铜皮 + 2 过孔桥接。
+        # 同层不可达，放开跨层桥接后经 2 孔连通。
+        board = {
+            "components": [
+                {"designator": "U1", "pads": [
+                    {"number": "2", "net": "VIN", "layer": "1", "x": 0.0, "y": 0.0},
+                    {"number": "3", "net": "SW", "layer": "1", "x": 2.5, "y": 0.0},
+                    {"number": "4", "net": "GND", "layer": "1", "x": 5.0, "y": 0.0},
+                ]},
+                {"designator": "C1", "pads": [
+                    {"number": "2", "net": "VIN", "layer": "1", "x": 0.0, "y": 10.0},
+                    {"number": "1", "net": "GND", "layer": "1", "x": 5.0, "y": 10.0},
+                ]},
+            ],
+            "lines": [
+                {"net": "VIN", "layer": "1", "width": 1.0, "x1": 0.0, "y1": 0.0, "x2": 0.0, "y2": 10.0},
+            ],
+            "vias": [{"net": "GND", "x": 5.0, "y": 1.0},
+                     {"net": "GND", "x": 5.0, "y": 9.0}],
+            "pours": [
+                {"net": "GND", "layer": "1",
+                 "polygon": {"outer": [[4.0, -1.0], [6.0, -1.0], [6.0, 1.0], [4.0, 1.0]]}},
+                {"net": "GND", "layer": "1",
+                 "polygon": {"outer": [[4.0, 9.0], [6.0, 9.0], [6.0, 11.0], [4.0, 11.0]]}},
+                {"net": "GND", "layer": "2",
+                 "polygon": {"outer": [[-2.0, -2.0], [7.0, -2.0], [7.0, 12.0], [-2.0, 12.0]]}},
+            ],
+        }
+        res = g1_hot_loop.analyze(board, ROLES)
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["loop_via_count"], 2)
+
+    def test_same_layer_skips_via_bridge(self) -> None:
+        # 同一顶层 GND 铜皮内两点连通：同层可达，不允许经底层换层绕行，过孔数为 0。
+        board = {
+            "components": [
+                {"designator": "U1", "pads": [
+                    {"number": "2", "net": "VIN", "layer": "1", "x": 0.0, "y": 0.0},
+                    {"number": "3", "net": "SW", "layer": "1", "x": 2.5, "y": 0.0},
+                    {"number": "4", "net": "GND", "layer": "1", "x": 5.0, "y": 0.0},
+                ]},
+                {"designator": "C1", "pads": [
+                    {"number": "2", "net": "VIN", "layer": "1", "x": 0.0, "y": 10.0},
+                    {"number": "1", "net": "GND", "layer": "1", "x": 5.0, "y": 10.0},
+                ]},
+            ],
+            "lines": [
+                {"net": "VIN", "layer": "1", "width": 1.0, "x1": 0.0, "y1": 0.0, "x2": 0.0, "y2": 10.0},
+            ],
+            "vias": [{"net": "GND", "x": 5.0, "y": 1.0},
+                     {"net": "GND", "x": 5.0, "y": 9.0}],
+            "pours": [
+                {"net": "GND", "layer": "1",
+                 "polygon": {"outer": [[4.0, -1.0], [6.0, -1.0], [6.0, 11.0], [4.0, 11.0]]}},
+                {"net": "GND", "layer": "2",
+                 "polygon": {"outer": [[-2.0, -2.0], [7.0, -2.0], [7.0, 12.0], [-2.0, 12.0]]}},
+            ],
+        }
+        res = g1_hot_loop.analyze(board, ROLES)
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["loop_via_count"], 0)
+
     def test_net_isolation(self) -> None:
+        # VIN 走线缺失时，不得借 GND 网络的重合点连通
         board = _r1_board()
         board["lines"] = [l for l in board["lines"] if l["net"] == "GND"]
         res = g1_hot_loop.analyze(board, ROLES)
         self.assertFalse(res["ok"])
         self.assertEqual(res["error"], "disconnected_loop")
+
+    def test_output_spec(self) -> None:
+        # 输出回路规格：IC + 电感 + 输出电容，段/桥/面积字段映射正确
+        res = g1_hot_loop.analyze(_output_board(), ROLES_OUT)
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["kind"], "output")
+        self.assertAlmostEqual(res["vout_mm"], 2.5, delta=TOL)
+        self.assertAlmostEqual(res["gnd_mm"], 3.162278, delta=TOL)
+        self.assertAlmostEqual(res["ind_bridge_mm"], 3.0, delta=TOL)
+        self.assertAlmostEqual(res["cap_bridge_mm"], 2.5, delta=TOL)
+        self.assertAlmostEqual(res["loop_path_mm"], 11.162278, delta=TOL)
+        self.assertAlmostEqual(res["loop_area_mm2"], 11.875, delta=TOL)
+        self.assertEqual(res["loop_via_count"], 0)
 
 
 if __name__ == "__main__":

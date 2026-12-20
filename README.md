@@ -1,10 +1,10 @@
 # DCDC 布局体检器 · dcdc-phys-check
 
-对嘉立创 EDA 工程（`.eprj3`）里的 DCDC 电源段做一次**可量化的布局核查**，输出一页带数值、失效机理和依据的体检报告。
+对 DCDC 电源段做一次**可量化的布局核查**，输出带数值、失效机理和依据的体检结果。
 
 不用大模型，不做生成。它只做一件事：**把"这块板子画得对不对"从口头争论变成可以核对的数字。**
 
-> 当前版本：v0.1.0（骨架阶段）。规则集与数据结构已定稿，度量实现按 `docs/验收表.md` 逐条推进。
+> 当前版本：G1 功率回路（输入 / 输出 hot loop）度量已落地；G2–G8 规则待实现。阈值未标定，结论只出 `INFO`，不出 PASS / FAIL。
 
 > 参赛话题：#嘉立创EDA AI生态热身赛（嘉立创 EDA「AI 驱动硬件开发工具生态热身赛」· 工具生态赛道）
 
@@ -16,7 +16,7 @@
 
 | 编号 | 检查项 | 判据类型 | 对应失效 |
 | --- | --- | --- | --- |
-| G1 | 输入功率回路（hot loop）路径长度与面积 | 数值 | 寄生电感抬高峰值电压，MOS 过冲、EMI 超标 |
+| G1 | 功率回路（输入 / 输出 hot loop）路径长度、围合面积与过孔数 | 数值 | 寄生电感抬高峰值电压，MOS 过冲、EMI 超标 |
 | G2 | SW 节点铜皮面积、周长、与地平面投影重叠 | 数值 | dv/dt 点面积过大，辐射与容性耦合增强 |
 | G3 | 地平面连续性（连通域数、跨分割走线数） | 结构 | 回流绕行形成大环路，共模辐射与地弹 |
 | G4 | 功率地回路实际路径与绕行比 | 结构 + 数值 | 源极电位被抬高，等效削弱驱动 |
@@ -49,29 +49,33 @@
 
 ```bash
 pip install -e .
-dcdc-check --project path\to\board.eprj3 --out report.md
+
+# 跑 G1 热回路度量：输入归一化板模型 JSON，输出结果 JSON
+dcdc-check run --in cases.json --out results.json
+
+# 从结果 JSON 生成示意 SVG（纵向堆叠 vertical / 横向并排 horizontal）
+dcdc-check svg --in results.json --out loop.svg --layout vertical
 ```
 
-输出两种：
+退出码：全部条目成功 0；含 error 条目 1。stdout 只输出 JSON。
 
-```bash
-dcdc-check --project board.eprj3 --format json   # 供二次处理
-dcdc-check --project board.eprj3 --format md     # 给人看的一页报告
-```
+### 输入契约
 
-JSON 每条固定字段：
+`cases[]` 每条：
 
-```json
-{
-  "id": "G4",
-  "name": "功率地回路",
-  "type": "mixed",
-  "value": { "pgnd_path_mm": 12.4, "detour_ratio": 2.7, "crosses_other_net": false, "layer_changes": 1 },
-  "verdict": "INFO",
-  "basis": "uncalibrated",
-  "note": "detour_ratio 阈值待标定"
-}
-```
+| 字段 | 说明 |
+| --- | --- |
+| `id` | 案例标识 |
+| `board` | 归一化板模型：`components / pads / lines / vias / pours`，坐标 mm |
+| `roles` | 角色清单，按字段自动探测回路类型 |
+
+输入规格：`ic / input_caps / sw_net / vin_net / gnd_net`；输出规格：`ic / inductor / out_caps / sw_net / vout_net / gnd_net`。`expect` 字段在入口剥离，不参与计算。
+
+### 输出契约
+
+每条含 `ok`、`error` 与回路度量字段：`loop_path_mm`（含板厚垂直段）、`copper_mm`、`loop_area_mm2`、`loop_via_count`、`via_vdrop_mm`、`cap / cap_value`、`loop_anchors`、`candidates[]`。分段铜距与器件桥接按回路类型给字段：输入 `vin_mm / gnd_mm / ic_bridge_mm / cap_bridge_mm`；输出 `vout_mm / gnd_mm / ind_bridge_mm / cap_bridge_mm`。
+
+> `.eprj3` 工程到归一化板模型的读取适配层属于平台耦合部分，不在本仓。
 
 ---
 
@@ -87,7 +91,7 @@ JSON 每条固定字段：
 
 - `tests/unit/` 一条规则一套用例，含边界与错误分支（退化几何、自交多边形、未知算子必须报错，不许静默返回 0）。
 - `tests/fixtures/` 只放脱敏后的几何与网络 JSON，**不含任何厂商手册或第三方工程原件**。
-- `examples/` 提供自建样例板与期望输出，用于端到端复现。
+- `examples/` 预留自建样例板与期望输出，用于端到端复现。
 
 ---
 
