@@ -24,14 +24,47 @@ def _strip_expect(cases: list) -> list:
     return cleaned
 
 
+def _expand_cases(data: dict) -> list:
+    """归一化输入为平铺 case 列表 [{id, board, roles}, ...]。
+
+    支持两种结构：
+    - 旧平铺：{"cases": [{id, board, roles}, ...]}
+    - examples 单板：{id, board, roles: {"input": {...}, "output": {...}}}
+      按回路展开成两条，id 追加 -input / -output 后缀。
+    """
+    if isinstance(data, dict) and "cases" in data:
+        return _strip_expect(data["cases"])
+    if isinstance(data, dict) and "board" in data and "roles" in data:
+        roles = data["roles"]
+        cases = []
+        for kind in ("input", "output"):
+            if isinstance(roles.get(kind), dict):
+                cases.append({"id": f"{data.get('id', 'board')}-{kind}",
+                              "board": data["board"], "roles": roles[kind]})
+        return cases
+    return []
+
+
 def _safe_name(*parts: object) -> str:
     base = "_".join(str(p) for p in parts if p)
     return re.sub(r"[^A-Za-z0-9_.-]+", "_", base) or "case"
 
 
+def _svg_case_name(r: dict) -> str:
+    """case 图文件名：id 已带 -kind 后缀时不再重复拼 kind。"""
+    cid = str(r.get("id") or "case")
+    kind = r.get("kind")
+    cap = r.get("cap")
+    parts = [cid]
+    if kind and not re.search(rf"[-_]{re.escape(str(kind))}$", cid):
+        parts.append(kind)
+    parts.append(cap)
+    return _safe_name(*parts)
+
+
 def run(in_path: str, out_path: str) -> int:
     data = json.loads(Path(in_path).read_text(encoding="utf-8"))
-    cases = _strip_expect(data.get("cases", []))
+    cases = _expand_cases(data)
     results = []
     all_ok = True
     for case in cases:
@@ -62,7 +95,7 @@ def render_svg(in_path: str, out_path: str, layout: str = "case") -> int:
         for r in results:
             if not r.get("ok"):
                 continue
-            fname = _safe_name(r.get("id"), r.get("kind"), r.get("cap")) + ".svg"
+            fname = _svg_case_name(r) + ".svg"
             (out_dir / fname).write_text(loop_svg.render_loop(r), encoding="utf-8")
             n += 1
         sys.stdout.write(f"rendered {n} case svg → {out_dir}\n")

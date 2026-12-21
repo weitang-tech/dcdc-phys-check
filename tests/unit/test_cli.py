@@ -41,7 +41,7 @@ class TestCliSvg(unittest.TestCase):
         tmp = Path(tempfile.mkdtemp())
         data = {"results": [
             _good_result("OPT", "input", "C1"),
-            _good_result("OSWHUB", "output", "C7"),
+            _good_result("REF", "output", "C7"),
             {"ok": False, "id": "BAD", "error": "missing_anchor"},
         ]}
         in_json = tmp / "results.json"
@@ -50,7 +50,7 @@ class TestCliSvg(unittest.TestCase):
         rc = cli.render_svg(str(in_json), str(out_dir), layout="case")
         self.assertEqual(rc, 0)
         files = sorted(p.name for p in out_dir.glob("*.svg"))
-        self.assertEqual(files, ["OPT_input_C1.svg", "OSWHUB_output_C7.svg"])
+        self.assertEqual(files, ["OPT_input_C1.svg", "REF_output_C7.svg"])
 
     def test_panel_mode_writes_single_svg(self):
         import tempfile
