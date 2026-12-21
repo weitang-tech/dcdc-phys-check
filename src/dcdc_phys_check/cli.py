@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -21,6 +22,11 @@ def _strip_expect(cases: list) -> list:
         c = {k: v for k, v in case.items() if k != "expect"}
         cleaned.append(c)
     return cleaned
+
+
+def _safe_name(*parts: object) -> str:
+    base = "_".join(str(p) for p in parts if p)
+    return re.sub(r"[^A-Za-z0-9_.-]+", "_", base) or "case"
 
 
 def run(in_path: str, out_path: str) -> int:
@@ -45,9 +51,22 @@ def run(in_path: str, out_path: str) -> int:
     return 0 if all_ok else 1
 
 
-def render_svg(in_path: str, out_path: str, layout: str = "vertical") -> int:
+def render_svg(in_path: str, out_path: str, layout: str = "case") -> int:
     data = json.loads(Path(in_path).read_text(encoding="utf-8"))
     results = data.get("results", data) if isinstance(data, dict) else data
+    if layout == "case":
+        # 一 case 一图：case =（板 id, 回路类型, 主电容），不承担跨板并排对照
+        out_dir = Path(out_path) if out_path else Path(".")
+        out_dir.mkdir(parents=True, exist_ok=True)
+        n = 0
+        for r in results:
+            if not r.get("ok"):
+                continue
+            fname = _safe_name(r.get("id"), r.get("kind"), r.get("cap")) + ".svg"
+            (out_dir / fname).write_text(loop_svg.render_loop(r), encoding="utf-8")
+            n += 1
+        sys.stdout.write(f"rendered {n} case svg → {out_dir}\n")
+        return 0
     svg = loop_svg.render_results(results, layout=layout)
     if out_path:
         Path(out_path).write_text(svg, encoding="utf-8")
@@ -64,7 +83,8 @@ def main() -> None:
     s = sub.add_parser("svg", help="从度量结果 JSON 生成示意 SVG")
     s.add_argument("--in", dest="in_path", required=True)
     s.add_argument("--out", dest="out_path", default="")
-    s.add_argument("--layout", choices=["vertical", "horizontal"], default="vertical")
+    s.add_argument("--layout", choices=["case", "vertical", "horizontal"], default="case",
+                   help="case=一 case 一图（默认）；vertical/horizontal=多板并排堆叠")
     args = parser.parse_args()
     if args.cmd == "run":
         sys.exit(run(args.in_path, args.out_path))

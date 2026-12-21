@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dcdc-phys-check"
-version = "0.2.0"
+version = "0.3.0"
 description = "DCDC 电源段布局几何核查：输入/输出热回路路径、围合面积与过孔度量"
 readme = "README.md"
 requires-python = ">=3.10"

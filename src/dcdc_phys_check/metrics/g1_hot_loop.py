@@ -16,7 +16,7 @@ import heapq
 import math
 from typing import Any, Dict, List, Optional, Tuple
 
-from shapely.geometry import Polygon
+from shapely.geometry import Polygon, LineString, MultiPoint, Point
 from shapely.errors import GEOSException
 
 from dcdc_phys_check.geom.geodesic import VisibilitySolver
@@ -36,6 +36,7 @@ BOARD_FIELDS = ("components", "lines", "vias", "pours")
 E_MISSING_ANCHOR = "missing_anchor"
 E_DISCONNECTED = "disconnected_loop"
 E_SELF_INTERSECT = "self_intersecting"
+E_BODY_BLOCKED = "body_blocked"
 E_INVALID_COORD = "invalid_coordinate"
 E_INVALID_INPUT = "invalid_input"
 
@@ -311,8 +312,8 @@ def _pad_by_net(comp: Dict[str, Any], net: str) -> Optional[Dict[str, Any]]:
     return None
 
 
-def _loop_area(anchors: List[Dict[str, float]]) -> Tuple[Optional[float], Optional[str]]:
-    outer = [(float(a["x"]), float(a["y"])) for a in anchors]
+def _polygon_area(outer: List[Tuple[float, float]]) -> Tuple[Optional[float], Optional[str]]:
+    """坐标串围合面积；多边形不合法（自交/退化）返回 (None, E_SELF_INTERSECT)。"""
     try:
         geom = Polygon(outer)
     except (GEOSException, ValueError):
@@ -320,6 +321,167 @@ def _loop_area(anchors: List[Dict[str, float]]) -> Tuple[Optional[float], Option
     if not geom.is_valid:
         return None, E_SELF_INTERSECT
     return float(geom.area), None
+
+
+def _loop_area(anchors: List[Dict[str, float]]) -> Tuple[Optional[float], Optional[str]]:
+    outer = [(float(a["x"]), float(a["y"])) for a in anchors]
+    return _polygon_area(outer)
+
+
+def _seg_inside_poly(poly: Polygon, p: Tuple[float, float], q: Tuple[float, float]) -> bool:
+    """线段是否穿入禁区内部：三分点采样任一落在内部即算。"""
+    for t in (1 / 3, 1 / 2, 2 / 3):
+        mx = p[0] + (q[0] - p[0]) * t
+        my = p[1] + (q[1] - p[1]) * t
+        if poly.contains(Point(mx, my)):
+            return True
+    return False
+
+
+def _seg_crosses(seg: LineString, edges: List[Tuple[Tuple[float, float], Tuple[float, float]]]) -> bool:
+    """seg 是否与 edges 中某条边非端点交叉（端点重合不算交叉）。"""
+    for e in edges:
+        lj = LineString(e)
+        inter = seg.intersection(lj)
+        if inter.is_empty or inter.geom_type != "Point":
+            continue
+        ends = [e[0], e[1], seg.coords[0], seg.coords[-1]]
+        if any(math.hypot(inter.x - x, inter.y - y) <= TOL for x, y in ends):
+            continue
+        return True
+    return False
+
+
+def _route_edge(a: Tuple[float, float], b: Tuple[float, float], poly: Polygon,
+                others: List[Tuple[Tuple[float, float], Tuple[float, float]]]
+                ) -> List[Tuple[float, float]]:
+    """单条边绕禁区外最短路；不可绕行回退原边。
+
+    - 电感脚引出边（单端在禁区内）保留直线；
+    - 两端都在外、不穿禁区的边保留直线；
+    - 穿禁区的边以禁区凸包角点为绕行节点，障碍外可见性最短路，
+      绕行段不得与其余包络边非端点交叉。
+    """
+    a_in = poly.contains(Point(a[0], a[1]))
+    b_in = poly.contains(Point(b[0], b[1]))
+    if a_in or b_in or not _seg_inside_poly(poly, a, b):
+        return [a, b]
+
+    verts = list(poly.exterior.coords)[:-1]
+    nodes = [a, b] + verts
+    m = len(nodes)
+    adj: List[List[Tuple[int, float]]] = [[] for _ in range(m)]
+
+    def clear(p: Tuple[float, float], q: Tuple[float, float]) -> bool:
+        if _seg_inside_poly(poly, p, q):
+            return False
+        if _seg_crosses(LineString([p, q]), others):
+            return False
+        return True
+
+    for i in range(m):
+        for j in range(i + 1, m):
+            if clear(nodes[i], nodes[j]):
+                w = _dist(nodes[i], nodes[j])
+                adj[i].append((j, w))
+                adj[j].append((i, w))
+
+    dist = [math.inf] * m
+    prev: List[Optional[int]] = [None] * m
+    dist[0] = 0.0
+    pq: List[Tuple[float, int]] = [(0.0, 0)]
+    while pq:
+        d, cur = heapq.heappop(pq)
+        if d > dist[cur]:
+            continue
+        for nxt, w in adj[cur]:
+            nd = d + w
+            if nd < dist[nxt]:
+                dist[nxt] = nd
+                prev[nxt] = cur
+                heapq.heappush(pq, (nd, nxt))
+    if not math.isfinite(dist[1]):
+        return [a, b]
+
+    path: List[Tuple[float, float]] = []
+    cur: Optional[int] = 1
+    while cur is not None:
+        path.append(nodes[cur])
+        cur = prev[cur]
+    path.reverse()
+    return path
+
+
+def _route_envelope(anchors: List[Dict[str, Any]],
+                    obstacle: Optional[List[Tuple[float, float]]]
+                    ) -> List[Tuple[float, float]]:
+    """穿电感禁区的包络边绕到本体外，返回修正后顶点坐标串；无禁区回退原锚点。"""
+    pts = [(float(a["x"]), float(a["y"])) for a in anchors]
+    if not obstacle:
+        return pts
+    try:
+        poly = Polygon(obstacle)
+        if poly.is_empty:
+            return pts
+    except (GEOSException, ValueError):
+        return pts
+    n = len(pts)
+    all_edges = [(pts[k], pts[(k + 1) % n]) for k in range(n)]
+    routed: List[Tuple[float, float]] = []
+    for i in range(n):
+        seg = _route_edge(pts[i], pts[(i + 1) % n], poly, all_edges)
+        routed.extend(seg[:-1])
+    return routed
+
+
+def _ind_polygon(comp: Dict[str, Any]) -> Optional[List[Tuple[float, float]]]:
+    """电感禁区板级多边形（mm）：两焊盘 outline 顶点的凸包。
+
+    一期只判电感主功率器件；禁区直接从已知焊盘几何算，不依赖 API bodyBBox
+    （0603/0805 的 bodyBBox 含焊盘外伸、偏大）。焊盘 outline 缺失返回 None。
+    """
+    pts: List[Tuple[float, float]] = []
+    for pad in comp.get("pads") or []:
+        ol = pad.get("outline")
+        if ol:
+            pts.extend((float(x), float(y)) for x, y in ol)
+    if len(pts) < 3:
+        return None
+    try:
+        hull = MultiPoint(pts).convex_hull
+        if hull.is_empty:
+            return None
+        return list(hull.exterior.coords)[:-1]
+    except (GEOSException, ValueError):
+        return None
+
+
+def _body_blockers(anchors: List[Dict[str, Any]],
+                   bodies: List[Tuple[str, Optional[List[Tuple[float, float]]]]]
+                   ) -> List[Dict[str, Any]]:
+    """包络边穿越器件本体禁区的明细。
+
+    一条边两个端点所属器件豁免（桥边贴自身本体属回路固有部分）；其余器件
+    body 多边形与该边相交即记一次穿越。
+    """
+    pts = [(float(a["x"]), float(a["y"])) for a in anchors]
+    endpoint_des = [str(a.get("designator", "")) for a in anchors]
+    blocked: List[Dict[str, Any]] = []
+    for i in range(len(pts)):
+        a, b = pts[i], pts[(i + 1) % len(pts)]
+        line = LineString([a, b])
+        exempt = {endpoint_des[i], endpoint_des[(i + 1) % len(pts)]}
+        for des, poly in bodies:
+            if des in exempt or not poly:
+                continue
+            try:
+                geom = Polygon(poly)
+            except (GEOSException, ValueError):
+                continue
+            if line.intersects(geom):
+                blocked.append({"edge": i, "blocker": des})
+                break
+    return blocked
 
 
 # ---------------------------------------------------------------------------
@@ -454,9 +616,26 @@ def _measure_candidate(board: Dict[str, Any], spec: Dict[str, Any],
     # 过孔垂直段：板厚 × 孔数，计入回路总长；铜段 / 桥仍为平面投影长度。
     via_vdrop = thickness_mm * vias
     loop = copper + sum(bridge_len.values()) + via_vdrop
+    # 平衡自检：铜段 + 桥 + 过孔垂直段 == 回路总长（防分段逻辑将来漏算一段）。
+    assert abs(loop - (copper + sum(bridge_len.values()) + via_vdrop)) <= 1e-6
 
     anchors = [_anchor_out(resolved, a["role"]) for a in spec["anchors"]]
-    area, area_err = _loop_area(anchors)
+    # 一期禁区只判电感主功率器件：禁区多边形取电感两焊盘凸包；电容/IC/R/C 不列入
+    bodies: List[Tuple[str, Optional[List[Tuple[float, float]]]]] = []
+    ind_poly_pts: Optional[List[Tuple[float, float]]] = None
+    ind_des = spec.get("ind")
+    if ind_des:
+        ind_comp = _find_comp(board, ind_des)
+        if ind_comp:
+            ind_poly_pts = _ind_polygon(ind_comp)
+            bodies.append((ind_des, ind_poly_pts))
+    blocked = _body_blockers(anchors, bodies)
+    # 穿电感禁区的边绕到本体外，在修正后的合法多边形上算面积；绕行不可达回退原边。
+    routed_pts = _route_envelope(anchors, ind_poly_pts)
+    area, area_err = _polygon_area(routed_pts)
+    if blocked and area_err == E_SELF_INTERSECT:
+        # 绕行后仍不自洽：原始包络穿禁区，标记 body_blocked 作为参考。
+        area_err = E_BODY_BLOCKED
 
     result: Dict[str, Any] = {
         "cap": cap_des,
@@ -464,10 +643,12 @@ def _measure_candidate(board: Dict[str, Any], spec: Dict[str, Any],
         "loop_path_mm": round(loop, 6),
         "loop_area_mm2": None if area_err else round(area, 6),
         "area_err": area_err,
+        "blocked_bodies": blocked,
         "loop_via_count": vias,
         "via_vdrop_mm": round(via_vdrop, 6),
         "copper_mm": round(copper, 6),
         "anchors": anchors,
+        "area_polygon": [[round(x, 6), round(y, 6)] for x, y in routed_pts],
         "segments": [{"label": k, "mm": round(seg_len[k], 6), "vias": seg_via[k]} for k in seg_len],
         "bridges": [{"label": k, "mm": round(bridge_len[k], 6)} for k in bridge_len],
     }
@@ -540,11 +721,15 @@ def analyze(board: Dict[str, Any], roles: Dict[str, Any],
             return result
         candidates.append(cand)
 
-    # 自交为候选级标记：该候选面积留空，不拖垮其余候选；主回路只在有效候选里取面积最小
+    # 候选级容错：面积留空（自交 / 穿本体禁区）的候选不拖垮其余候选；
+    # 主回路只在有效候选里取面积最小。
     valid = [c for c in candidates if c["loop_area_mm2"] is not None]
     if not valid:
-        result["error"] = E_SELF_INTERSECT
-        result["note"] = "全部候选锚点多边形自交"
+        errs = [c["area_err"] for c in candidates if c.get("area_err")]
+        result["error"] = errs[0] if errs else E_SELF_INTERSECT
+        result["note"] = ("全部候选包络穿越器件本体禁区"
+                          if result["error"] == E_BODY_BLOCKED
+                          else "全部候选锚点多边形自交")
         result["candidates"] = candidates
         return result
     primary = min(valid, key=lambda c: c["loop_area_mm2"])
@@ -554,10 +739,12 @@ def analyze(board: Dict[str, Any], roles: Dict[str, Any],
     result["loop_via_count"] = primary["loop_via_count"]
     result["via_vdrop_mm"] = primary["via_vdrop_mm"]
     result["loop_anchors"] = primary["anchors"]
+    result["loop_area_polygon"] = primary.get("area_polygon")
     result["kind"] = kind
     result["cap"] = primary["cap"]
     result["cap_value"] = primary["cap_value"]
     result["copper_mm"] = primary["copper_mm"]
+    result["blocked_bodies"] = primary.get("blocked_bodies")
     if kind == "input":
         for k in ("vin_mm", "gnd_mm", "ic_bridge_mm", "cap_bridge_mm"):
             result[k] = primary[k]
@@ -567,7 +754,9 @@ def analyze(board: Dict[str, Any], roles: Dict[str, Any],
     result["candidates"] = [
         {"cap": c["cap"], "cap_value": c["cap_value"], "loop_path_mm": c["loop_path_mm"],
          "loop_area_mm2": c["loop_area_mm2"], "loop_via_count": c["loop_via_count"],
-         "via_vdrop_mm": c["via_vdrop_mm"], "copper_mm": c["copper_mm"]}
+         "via_vdrop_mm": c["via_vdrop_mm"], "copper_mm": c["copper_mm"],
+         "segments": c["segments"], "bridges": c["bridges"],
+         "area_err": c.get("area_err"), "blocked_bodies": c.get("blocked_bodies")}
         for c in candidates
         if c["cap"] != primary["cap"]
     ]

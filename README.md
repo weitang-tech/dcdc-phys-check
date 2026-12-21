@@ -53,11 +53,14 @@ pip install -e .
 # 跑 G1 热回路度量：输入归一化板模型 JSON，输出结果 JSON
 dcdc-check run --in cases.json --out results.json
 
-# 从结果 JSON 生成示意 SVG（纵向堆叠 vertical / 横向并排 horizontal）
+# 一 case 一图：每条结果落一个 SVG 到目录（case = 板 / 回路类型 / 主电容），默认模式
+dcdc-check svg --in results.json --out cases/
+
+# 兼容：多板并排/堆叠到单个 SVG（horizontal 横向并排，vertical 纵向堆叠）
 dcdc-check svg --in results.json --out loop.svg --layout vertical
 ```
 
-退出码：全部条目成功 0；含 error 条目 1。stdout 只输出 JSON。
+退出码：全部条目成功 0；含 error 条目 1。stdout 只输出 JSON（svg 命令除外）。
 
 ### 输入契约
 
@@ -73,7 +76,9 @@ dcdc-check svg --in results.json --out loop.svg --layout vertical
 
 ### 输出契约
 
-每条含 `ok`、`error` 与回路度量字段：`loop_path_mm`（含板厚垂直段）、`copper_mm`、`loop_area_mm2`、`loop_via_count`、`via_vdrop_mm`、`cap / cap_value`、`loop_anchors`、`candidates[]`。分段铜距与器件桥接按回路类型给字段：输入 `vin_mm / gnd_mm / ic_bridge_mm / cap_bridge_mm`；输出 `vout_mm / gnd_mm / ind_bridge_mm / cap_bridge_mm`。
+每条含 `ok`、`error` 与回路度量字段：`loop_path_mm`（含板厚垂直段）、`copper_mm`、`loop_area_mm2`、`loop_via_count`、`via_vdrop_mm`、`cap / cap_value`、`loop_anchors`、`loop_area_polygon`、`blocked_bodies`、`candidates[]`。分段铜距与器件桥接按回路类型给扁平字段：输入 `vin_mm / gnd_mm / ic_bridge_mm / cap_bridge_mm`；输出 `vout_mm / gnd_mm / ind_bridge_mm / cap_bridge_mm`。
+
+`candidates[]` 每条固化透传 `segments:[{label,mm,vias}]`（铜段分段距离）与 `bridges:[{label,mm}]`（器件桥接段），与顶层扁平字段一一对应；`blocked_bodies` 记录包络穿越的器件本体禁区（`{edge, blocker}`），面积字段在其存在时为"含绕本体"口径，不可脱离该字段单独引用。回路平衡恒等式：`loop_path_mm = copper_mm + Σ bridges.mm + via_vdrop_mm`。
 
 > `.eprj3` 工程到归一化板模型的读取适配层属于平台耦合部分，不在本仓。
 

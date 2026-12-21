@@ -20,6 +20,9 @@ ROLE_COLOR = {
     "cap_pos": "#d93025",
 }
 
+# 回路类型 → 图内标签
+KIND_LABEL = {"input": "输入回路", "output": "输出回路"}
+
 # 闭合边（锚点顺序：ic_vin → ic_sw → ic_gnd → cap_neg → cap_pos → ic_vin）
 EDGE_STYLE = [
     ("ic_bridge", "#3c4043", "IC 桥"),
@@ -27,6 +30,15 @@ EDGE_STYLE = [
     ("copper_gnd", "#1a73e8", "GND 铜段"),
     ("cap_bridge", "#188038", "电容桥"),
     ("copper_vin", "#d93025", "VIN 铜段"),
+]
+
+# 输出闭合边（ind_sw → ind_vout → cap_pos → cap_neg → ic_gnd → ind_sw）
+OUTPUT_EDGE_STYLE = [
+    ("ind_bridge", "#3c4043", "电感桥"),
+    ("copper_vout", "#d93025", "VOUT 铜段"),
+    ("cap_bridge", "#188038", "电容桥"),
+    ("copper_gnd", "#1a73e8", "GND 铜段"),
+    ("return", "#5f6368", "回流闭合"),
 ]
 
 PANEL_W = 360
@@ -37,6 +49,10 @@ TITLE_H = 28
 INFO_TOP = PANEL_H - 34
 # 网络名标签截断长度（超出加省略号）
 NET_LIMIT = 10
+# 标签避让：左右安全边距、碰撞下推步长、比例尺标签余量
+LABEL_SAFE = 4
+COLLIDE_PUSH = 12
+SCALE_PAD = 0.92
 
 
 def _esc(v: Any) -> str:
@@ -60,6 +76,19 @@ def _short_net(net: Any) -> str:
     """网络名超长截断，避免标签溢出面板右/左边界。"""
     n = str(net or "")
     return n if len(n) <= NET_LIMIT else n[:NET_LIMIT - 1] + "…"
+
+
+def _is_auto_net(net: Any) -> bool:
+    """EDA 自动生成网名（$1N14 这类 $ 开头），对外图不显示内部自动名。"""
+    return str(net or "").strip().startswith("$")
+
+
+def _text_w(text: Any, size: float) -> float:
+    """粗略文字宽度：ASCII 约 0.5em，中文/全角约 0.95em。"""
+    w = 0.0
+    for ch in str(text):
+        w += size * (0.95 if ord(ch) > 0x2E7F else 0.5)
+    return w
 
 
 def _label_pos(pt: Tuple[float, float], cx: float, cy: float) -> Tuple[float, float, str]:
@@ -87,14 +116,18 @@ def _label_pos(pt: Tuple[float, float], cx: float, cy: float) -> Tuple[float, fl
     return (0, -10, "middle") if dy < 0 else (0, 16, "middle")
 
 
-def _bbox(anchors: List[Dict[str, Any]]) -> Tuple[float, float, float, float]:
-    xs = [float(a["x"]) for a in anchors]
-    ys = [float(a["y"]) for a in anchors]
+def _xy(anchors: List[Dict[str, Any]]) -> List[Tuple[float, float]]:
+    return [(float(a["x"]), float(a["y"])) for a in anchors]
+
+
+def _bbox(xy: List[Tuple[float, float]]) -> Tuple[float, float, float, float]:
+    xs = [p[0] for p in xy]
+    ys = [p[1] for p in xy]
     return min(xs), min(ys), max(xs), max(ys)
 
 
-def _make_transform(anchors: List[Dict[str, Any]], scale: float):
-    minx, miny, maxx, maxy = _bbox(anchors)
+def _make_transform(xy: List[Tuple[float, float]], scale: float):
+    minx, miny, maxx, maxy = _bbox(xy)
     avail_w = PANEL_W - 2 * MARGIN
     avail_h = INFO_TOP - TITLE_H
     # 板包围盒中心对齐面板中心；scale 由调用方给定（对照时三块共用同一比例尺）
@@ -111,31 +144,121 @@ def _make_transform(anchors: List[Dict[str, Any]], scale: float):
     return tx
 
 
-def _fit_scale(anchors: List[Dict[str, Any]]) -> float:
-    """单组锚点自适应填满面板的比例尺（单板示意用）。"""
+def _fit_scale(xy: List[Tuple[float, float]]) -> float:
+    """单组锚点自适应填满面板的比例尺（单板示意用），预留标签余量不让顶点贴边。"""
     avail_w = PANEL_W - 2 * MARGIN
     avail_h = INFO_TOP - TITLE_H
-    if not anchors:
+    if not xy:
         return 1.0
-    minx, miny, maxx, maxy = _bbox(anchors)
+    minx, miny, maxx, maxy = _bbox(xy)
     bw = max(maxx - minx, 1e-6)
     bh = max(maxy - miny, 1e-6)
-    return min(avail_w / bw, avail_h / bh)
+    return SCALE_PAD * min(avail_w / bw, avail_h / bh)
 
 
 def _common_scale(results: List[Dict[str, Any]]) -> float:
-    """多板对照：取全局锚点包围盒算统一比例尺，保证视觉大小跟随真实几何跨度，
-    不再把包围盒最小的板单独放大撑满面板。"""
-    anchors = [a for r in results for a in (r.get("loop_anchors") or [])]
-    return _fit_scale(anchors)
+    """多板对照：取全局包络顶点包围盒算统一比例尺，保证视觉大小跟随真实几何跨度，
+    不再把包围盒最小的板单独放大撑满面板。绕行顶点(area_polygon)一并纳入。"""
+    xy: List[Tuple[float, float]] = []
+    for r in results:
+        poly = r.get("loop_area_polygon") or []
+        if poly:
+            xy += [(float(x), float(y)) for x, y in poly]
+        else:
+            xy += _xy(r.get("loop_anchors") or [])
+    return _fit_scale(xy)
 
 
 def _anchor_label(a: Dict[str, Any]) -> str:
-    return f"{a.get('designator', '')}.{a.get('pin', '')} {_short_net(a.get('net', ''))}"
+    head = f"{a.get('designator', '')}.{a.get('pin', '')}".strip(".")
+    net = a.get("net", "")
+    if _is_auto_net(net):
+        return head
+    return f"{head} {_short_net(net)}".strip()
+
+
+def _clip_line(text: str, size: float, avail_w: float) -> str:
+    """单行超宽时按字符截断加省略号。"""
+    if _text_w(text, size) <= avail_w:
+        return text
+    out = ""
+    for ch in str(text):
+        if _text_w(out + ch + "…", size) > avail_w:
+            return out + "…"
+        out += ch
+    return out
+
+
+def _fit_label_box(lb: Dict[str, Any]) -> None:
+    """边界回视：估算标签宽度，落点越右界翻到左侧、越左界翻到右侧；
+    middle 锚点则把中心夹紧在可用区内。"""
+    w = _text_w(lb["text"], lb["size"])
+    lb["w"] = w
+    x = lb["x"]
+    anchor = lb["anchor"]
+    if anchor == "start":
+        if x + w > PANEL_W - LABEL_SAFE:
+            lb["anchor"] = "end"
+            lb["x"] = x - 20
+        elif x < LABEL_SAFE:
+            lb["x"] = float(LABEL_SAFE)
+    elif anchor == "end":
+        if x - w < LABEL_SAFE:
+            lb["anchor"] = "start"
+            lb["x"] = x + 20
+        elif x > PANEL_W - LABEL_SAFE:
+            lb["x"] = float(PANEL_W - LABEL_SAFE)
+    else:
+        if x - w / 2 < LABEL_SAFE:
+            lb["x"] = LABEL_SAFE + w / 2
+        elif x + w / 2 > PANEL_W - LABEL_SAFE:
+            lb["x"] = PANEL_W - LABEL_SAFE - w / 2
+
+
+def _box_lr(lb: Dict[str, Any]) -> Tuple[float, float]:
+    """按锚点类型返回标签矩形左右界。"""
+    if lb["anchor"] == "start":
+        return lb["x"], lb["x"] + lb["w"]
+    if lb["anchor"] == "end":
+        return lb["x"] - lb["w"], lb["x"]
+    return lb["x"] - lb["w"] / 2, lb["x"] + lb["w"] / 2
+
+
+def _box_overlap(a: Dict[str, Any], b: Dict[str, Any]) -> bool:
+    ah = a["size"] * 1.15
+    bh = b["size"] * 1.15
+    a_top, b_top = a["y"] - ah * 0.8, b["y"] - bh * 0.8
+    a_bot, b_bot = a["y"] + ah * 0.3, b["y"] + bh * 0.3
+    a_l, a_r = _box_lr(a)
+    b_l, b_r = _box_lr(b)
+    return not (
+        a_r < b_l
+        or b_r < a_l
+        or a_bot < b_top
+        or b_bot < a_top
+    )
+
+
+def _resolve_collisions(boxes: List[Dict[str, Any]]) -> None:
+    """轻量避让：标签矩形收集后按 y 排序，相交时低优先级标签（priority 大者）
+    下推 COLLIDE_PUSH px，最多两轮；y 限制在标题/信息区之间。"""
+    for lb in boxes:
+        lb["h"] = lb["size"] * 1.15
+    for _ in range(2):
+        for i, b in enumerate(boxes):
+            for a in boxes:
+                if a is b:
+                    continue
+                if _box_overlap(a, b):
+                    mover = b if b["priority"] >= a["priority"] else a
+                    mover["y"] += COLLIDE_PUSH
+                    mover["y"] = min(mover["y"], INFO_TOP - mover["size"] * 0.3)
+                    mover["y"] = max(mover["y"], TITLE_H + mover["size"])
 
 
 def _render_panel(result: Dict[str, Any], x_offset: int, y_offset: int, scale: float) -> str:
     rid = _esc(result.get("id", ""))
+    kind_label = KIND_LABEL.get(result.get("kind") or "input", "回路")
     ok = bool(result.get("ok"))
     anchors = result.get("loop_anchors") or []
     parts: List[str] = [f'<g transform="translate({x_offset},{y_offset})">']
@@ -147,6 +270,9 @@ def _render_panel(result: Dict[str, Any], x_offset: int, y_offset: int, scale: f
     parts.append(
         f'<text x="{MARGIN}" y="20" font-size="13" font-weight="600" fill="#202124">{rid}</text>'
     )
+    parts.append(
+        f'<text x="{PANEL_W-MARGIN}" y="20" text-anchor="end" font-size="11" fill="#5f6368">{kind_label}</text>'
+    )
 
     if not ok or not anchors:
         note = _esc(result.get("note") or result.get("error") or "无锚点")
@@ -157,9 +283,12 @@ def _render_panel(result: Dict[str, Any], x_offset: int, y_offset: int, scale: f
         parts.append("</g>")
         return "".join(parts)
 
-    tx = _make_transform(anchors, scale)
+    area_poly = result.get("loop_area_polygon") or []
+    area_xy = [(float(x), float(y)) for x, y in area_poly] if area_poly else _xy(anchors)
+    tx = _make_transform(area_xy, scale)
+    area_pts = [tx(x, y) for x, y in area_xy]
     pts = [tx(float(a["x"]), float(a["y"])) for a in anchors]
-    poly = " ".join(f"{x},{y}" for x, y in pts)
+    poly = " ".join(f"{x},{y}" for x, y in area_pts)
     # 可用区中心，供标签方位自适应
     cx = PANEL_W / 2
     cy = TITLE_H + (INFO_TOP - TITLE_H) / 2
@@ -169,9 +298,21 @@ def _render_panel(result: Dict[str, Any], x_offset: int, y_offset: int, scale: f
         f'stroke="#f9ab00" stroke-width="1.2"/>'
     )
 
-    # 分段距离标注：边号 → 结果字段
-    seg_field = {2: "gnd_mm", 3: "cap_bridge_mm", 4: "vin_mm"}
-    for i, (_, color, _) in enumerate(EDGE_STYLE):
+    # 分段距离标注：边号 → 结果字段；输入/输出锚点顺序不同，分别映射
+    kind = result.get("kind") or "input"
+    if kind == "output":
+        edge_style = OUTPUT_EDGE_STYLE
+        seg_field = {1: "vout_mm", 2: "cap_bridge_mm", 3: "gnd_mm"}
+        bridge_role, bridge_field = "ind_sw", "ind_bridge_mm"
+    else:
+        edge_style = EDGE_STYLE
+        seg_field = {2: "gnd_mm", 3: "cap_bridge_mm", 4: "vin_mm"}
+        bridge_role, bridge_field = "ic_sw", "ic_bridge_mm"
+
+    # 待放置标签：收集几何 → 边界回视 → 碰撞避让 → 统一渲染
+    boxes: List[Dict[str, Any]] = []
+
+    for i, (_, color, _) in enumerate(edge_style):
         x1, y1 = pts[i]
         x2, y2 = pts[(i + 1) % len(pts)]
         parts.append(
@@ -180,20 +321,19 @@ def _render_panel(result: Dict[str, Any], x_offset: int, y_offset: int, scale: f
         if i in seg_field:
             mx, my = (x1 + x2) / 2, (y1 + y2) / 2
             val = _mm(result.get(seg_field[i]))
-            parts.append(
-                f'<text x="{mx}" y="{my-6}" text-anchor="middle" font-size="11" '
-                f'fill="{color}" stroke="#ffffff" stroke-width="3" paint-order="stroke">{val}</text>'
-            )
+            boxes.append({
+                "text": val, "x": mx, "y": my - 6, "anchor": "middle",
+                "size": 11, "color": color, "weight": None, "priority": 1,
+            })
 
-    # IC 桥总值标在 SW 锚点上方
-    sw = next((a for a in anchors if a.get("role") == "ic_sw"), None)
+    # 桥总值标在桥首锚点上方（输入 IC-SW / 输出电感-SW）
+    sw = next((a for a in anchors if a.get("role") == bridge_role), None)
     if sw:
         sx, sy = tx(float(sw["x"]), float(sw["y"]))
-        parts.append(
-            f'<text x="{sx}" y="{sy-10}" text-anchor="middle" font-size="10" '
-            f'fill="#3c4043" stroke="#ffffff" stroke-width="3" paint-order="stroke">'
-            f'桥 {_mm(result.get("ic_bridge_mm"))}</text>'
-        )
+        boxes.append({
+            "text": f"桥 {_mm(result.get(bridge_field))}", "x": sx, "y": sy - 10,
+            "anchor": "middle", "size": 10, "color": "#3c4043", "weight": None, "priority": 2,
+        })
 
     cap_value = _short_value(result.get("cap_value"))
     for a, (x, y) in zip(anchors, pts):
@@ -204,29 +344,63 @@ def _render_panel(result: Dict[str, Any], x_offset: int, y_offset: int, scale: f
         )
         dx, dy, anchor = _label_pos((x, y), cx, cy)
         lx, ly = x + dx, y + dy
-        parts.append(
-            f'<text x="{lx}" y="{ly}" text-anchor="{anchor}" font-size="10" fill="#202124" '
-            f'stroke="#ffffff" stroke-width="3" paint-order="stroke">{_anchor_label(a)}</text>'
-        )
+        boxes.append({
+            "text": _anchor_label(a), "x": lx, "y": ly, "anchor": anchor,
+            "size": 10, "color": "#202124", "weight": None, "priority": 0,
+        })
         # 容值小字第二行，只在电容正脚标一次
         if role == "cap_pos" and cap_value:
-            parts.append(
-                f'<text x="{lx}" y="{ly+12}" text-anchor="{anchor}" font-size="9" '
-                f'fill="#5f6368">{_esc(cap_value)}</text>'
-            )
+            boxes.append({
+                "text": _esc(cap_value), "x": lx, "y": ly + 12, "anchor": anchor,
+                "size": 9, "color": "#5f6368", "weight": None, "priority": 3,
+            })
+
+    for lb in boxes:
+        _fit_label_box(lb)
+    _resolve_collisions(boxes)
+
+    for lb in boxes:
+        weight = f' font-weight="{lb["weight"]}"' if lb["weight"] else ""
+        parts.append(
+            f'<text x="{round(lb["x"], 2)}" y="{round(lb["y"], 2)}" '
+            f'text-anchor="{lb["anchor"]}" font-size="{lb["size"]}" fill="{lb["color"]}"'
+            f'{weight} stroke="#ffffff" stroke-width="3" paint-order="stroke">{lb["text"]}</text>'
+        )
 
     # 底部度量数值
+    blocked = result.get("blocked_bodies") or []
+    blocked_tag = ""
+    if blocked:
+        blocker = blocked[0].get("blocker") or blocked[0].get("body") or "L1"
+        blocked_tag = f"绕{blocker}"
     info = (
         f"loop {_mm(result.get('loop_path_mm'))} mm · "
         f"copper {_mm(result.get('copper_mm'))} · "
-        f"area {_mm(result.get('loop_area_mm2'))} mm² · "
-        f"vias {result.get('loop_via_count') if result.get('loop_via_count') is not None else '—'}"
+        f"area {_mm(result.get('loop_area_mm2'))}"
     )
+    avail_w = PANEL_W - 2 * MARGIN
+    # 右侧给 vias / blocked 预留位；超宽只砍 info 中段，不动 area/vias
+    right_reserve = 72 if blocked_tag else 38
     parts.append(
-        f'<text x="{MARGIN}" y="{PANEL_H-24}" font-size="11" fill="#3c4043">{_esc(info)}</text>'
+        f'<text x="{MARGIN}" y="{PANEL_H-24}" font-size="10" fill="#3c4043">'
+        f'{_esc(_clip_line(info, 10, avail_w - right_reserve))}</text>'
     )
+    vias_txt = f"vias {result.get('loop_via_count') if result.get('loop_via_count') is not None else '—'}"
+    vias_x = PANEL_W - MARGIN - (36 if blocked_tag else 0)
+    parts.append(
+        f'<text x="{vias_x}" y="{PANEL_H-24}" text-anchor="end" font-size="10" fill="#3c4043">{_esc(vias_txt)}</text>'
+    )
+    # 含绕本体短标单独靠右渲染，语义信息不被数值行截断带走
+    if blocked_tag:
+        parts.append(
+            f'<text x="{PANEL_W-MARGIN}" y="{PANEL_H-24}" text-anchor="end" '
+            f'font-size="10" fill="#b3261e">{_esc(blocked_tag)}</text>'
+        )
 
-    # 候选回路数值
+    # 主电容位号 + 容值；候选回路数值同行列出
+    cap_tag = ""
+    if result.get("cap"):
+        cap_tag = f"{result['cap']} {_short_value(result.get('cap_value'))}".strip()
     cands = result.get("candidates") or []
     if cands:
         ctxt = " / ".join(
@@ -234,8 +408,14 @@ def _render_panel(result: Dict[str, Any], x_offset: int, y_offset: int, scale: f
             + (f" ({_esc(_short_value(c.get('cap_value')))})" if c.get("cap_value") else "")
             for c in cands
         )
+        line = (f"{cap_tag} ｜ 候选: {ctxt}" if cap_tag else f"候选: {ctxt}")
         parts.append(
-            f'<text x="{MARGIN}" y="{PANEL_H-10}" font-size="10" fill="#5f6368">候选: {_esc(ctxt)}</text>'
+            f'<text x="{MARGIN}" y="{PANEL_H-10}" font-size="10" fill="#5f6368">'
+            f'{_esc(_clip_line(line, 10, avail_w))}</text>'
+        )
+    elif cap_tag:
+        parts.append(
+            f'<text x="{MARGIN}" y="{PANEL_H-10}" font-size="10" fill="#5f6368">{_esc(cap_tag)}</text>'
         )
     parts.append("</g>")
     return "".join(parts)
@@ -244,7 +424,9 @@ def _render_panel(result: Dict[str, Any], x_offset: int, y_offset: int, scale: f
 def render_loop(result: Dict[str, Any]) -> str:
     """单条结果 → 一个 SVG 文档字符串（单板自适应填满面板）。"""
     anchors = result.get("loop_anchors") or []
-    scale = _fit_scale(anchors)
+    area_poly = result.get("loop_area_polygon") or []
+    xy = [(float(x), float(y)) for x, y in area_poly] if area_poly else _xy(anchors)
+    scale = _fit_scale(xy)
     body = _render_panel(result, 0, 0, scale)
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{PANEL_W}" height="{PANEL_H}" '

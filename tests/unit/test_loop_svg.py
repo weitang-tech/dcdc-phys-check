@@ -77,6 +77,37 @@ class TestLoopSvg(unittest.TestCase):
         self.assertNotIn("<b>x</b>", svg)
         self.assertIn("&lt;b&gt;", svg)
 
+    def test_kind_label_and_blocked_tag(self):
+        r = _ok_result("OPT")
+        r["kind"] = "output"
+        r["cap"] = "C6"
+        r["blocked_bodies"] = [{"edge": 3, "blocker": "L1"}]
+        svg = loop_svg.render_loop(r)
+        self.assertIn("输出回路", svg)
+        self.assertIn("绕L1", svg)
+        self.assertIn("C6", svg)
+
+    def test_auto_net_suppressed(self):
+        r = _ok_result("R2")
+        for a in r["loop_anchors"]:
+            if a["role"] == "ic_sw":
+                a["net"] = "$1N14"
+        svg = loop_svg.render_loop(r)
+        self.assertNotIn("$1N14", svg)
+        self.assertIn("U1.3", svg)
+
+    def test_labels_within_panel(self):
+        r = _ok_result("R3")
+        # 极端贴右锚点：标签必须回视翻到左侧，不得越出右界
+        r["loop_anchors"][2] = {"designator": "U1", "pin": "4", "net": "GND",
+                                "role": "ic_gnd", "x": 9.0, "y": 0.0}
+        svg = loop_svg.render_loop(r)
+        self.assertNotIn("360,", svg)
+        # 所有 text 标签 x 坐标落在安全区内
+        import re
+        xs = [float(m) for m in re.findall(r'<text x="([-\d.]+)"', svg)]
+        self.assertTrue(all(loop_svg.LABEL_SAFE - 1 <= x <= loop_svg.PANEL_W - loop_svg.LABEL_SAFE + 1 for x in xs))
+
 
 if __name__ == "__main__":
     unittest.main()

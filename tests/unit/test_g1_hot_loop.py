@@ -225,6 +225,22 @@ class TestG1HotLoop(unittest.TestCase):
         self.assertFalse(res["ok"])
         self.assertEqual(res["error"], "disconnected_loop")
 
+    def test_route_around_inductor(self) -> None:
+        # 回流边穿电感禁区凸包：绕行到本体外后多边形应合法、面积为正
+        from shapely.geometry import Polygon
+        obstacle = [(1.0, -1.0), (1.0, 1.0), (4.0, 1.0), (4.0, -1.0)]
+        anchors = [
+            {"x": 1.5, "y": 0.0, "designator": "L1"},   # ind_sw 禁区内
+            {"x": 3.5, "y": 0.0, "designator": "L1"},   # ind_vout 禁区内
+            {"x": 6.0, "y": 1.0, "designator": "C1"},
+            {"x": 6.0, "y": -2.0, "designator": "C1"},
+            {"x": 0.0, "y": 2.0, "designator": "U1"},
+        ]
+        routed = g1_hot_loop._route_envelope(anchors, obstacle)
+        poly = Polygon(routed)
+        self.assertTrue(poly.is_valid)
+        self.assertGreater(poly.area, 0.0)
+
     def test_output_spec(self) -> None:
         # 输出回路规格：IC + 电感 + 输出电容，段/桥/面积字段映射正确
         res = g1_hot_loop.analyze(_output_board(), ROLES_OUT)
@@ -237,6 +253,33 @@ class TestG1HotLoop(unittest.TestCase):
         self.assertAlmostEqual(res["loop_path_mm"], 11.162278, delta=TOL)
         self.assertAlmostEqual(res["loop_area_mm2"], 11.875, delta=TOL)
         self.assertEqual(res["loop_via_count"], 0)
+
+    def test_candidate_segments_balanced(self) -> None:
+        # candidates 透传 segments/bridges；分段+桥+过孔垂直段 == 回路总长（容差 1e-6）
+        def _primary_balance(r):
+            seg = (r.get("vin_mm") or 0.0) + (r.get("vout_mm") or 0.0) + (r.get("gnd_mm") or 0.0)
+            br = ((r.get("ic_bridge_mm") or 0.0) + (r.get("ind_bridge_mm") or 0.0)
+                  + (r.get("cap_bridge_mm") or 0.0))
+            return seg + br + r["via_vdrop_mm"], r["loop_path_mm"]
+
+        for board, roles in ((_r1_board(), ROLES), (_output_board(), ROLES_OUT)):
+            res = g1_hot_loop.analyze(board, roles)
+            self.assertTrue(res["ok"])
+            bal, loop = _primary_balance(res)
+            self.assertAlmostEqual(bal, loop, delta=1e-4)
+            for cand in res["candidates"]:
+                self.assertIn("segments", cand)
+                self.assertIn("bridges", cand)
+                for s in cand["segments"]:
+                    self.assertIn("label", s)
+                    self.assertIn("mm", s)
+                    self.assertIn("vias", s)
+                for b in cand["bridges"]:
+                    self.assertIn("label", b)
+                    self.assertIn("mm", b)
+                c_bal = (sum(s["mm"] for s in cand["segments"])
+                         + sum(b["mm"] for b in cand["bridges"]) + cand["via_vdrop_mm"])
+                self.assertAlmostEqual(c_bal, cand["loop_path_mm"], delta=1e-4)
 
 
 if __name__ == "__main__":
