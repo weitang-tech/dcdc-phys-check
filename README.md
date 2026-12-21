@@ -53,11 +53,15 @@ pip install -e .
 # 跑 G1 热回路度量：输入归一化板模型 JSON，输出结果 JSON
 dcdc-check run --in cases.json --out results.json
 
+# 复现仓库自带两块真实板案例（参考板 / 优化版，各含输入 + 输出回路）
+dcdc-check run --in examples/ref_board.json --out results_ref.json
+dcdc-check run --in examples/opt_board.json --out results_opt.json
+
 # 一 case 一图：每条结果落一个 SVG 到目录（case = 板 / 回路类型 / 主电容），默认模式
-dcdc-check svg --in results.json --out cases/
+dcdc-check svg --in results_ref.json --out cases/
 
 # 兼容：多板并排/堆叠到单个 SVG（horizontal 横向并排，vertical 纵向堆叠）
-dcdc-check svg --in results.json --out loop.svg --layout vertical
+dcdc-check svg --in results_opt.json --out loop.svg --layout vertical
 ```
 
 退出码：全部条目成功 0；含 error 条目 1。stdout 只输出 JSON（svg 命令除外）。
@@ -71,6 +75,8 @@ dcdc-check svg --in results.json --out loop.svg --layout vertical
 | `id` | 案例标识 |
 | `board` | 归一化板模型：`components / pads / lines / vias / pours`，坐标 mm |
 | `roles` | 角色清单，按字段自动探测回路类型 |
+
+`examples/` 下的单板文件是另一种结构：一份 `board` 配 `roles: {input, output}` 两套角色，`run` 命令会按回路展开成两条结果（`id` 追加 `-input` / `-output`）。
 
 输入规格：`ic / input_caps / sw_net / vin_net / gnd_net`；输出规格：`ic / inductor / out_caps / sw_net / vout_net / gnd_net`。`expect` 字段在入口剥离，不参与计算。
 
@@ -96,7 +102,41 @@ dcdc-check svg --in results.json --out loop.svg --layout vertical
 
 - `tests/unit/` 一条规则一套用例，含边界与错误分支（退化几何、自交多边形、未知算子必须报错，不许静默返回 0）。
 - `tests/fixtures/` 只放脱敏后的几何与网络 JSON，**不含任何厂商手册或第三方工程原件**。
-- `examples/` 预留自建样例板与期望输出，用于端到端复现。
+- `examples/` 放两块真实板的脱敏归一化模型与期望输出，端到端复现；`tests/e2e/` 逐条比对 `examples/expected/`。
+
+### 复现案例
+
+```bash
+pip install -e .
+
+# 跑两块板的输入 / 输出回路
+dcdc-check run --in examples/ref_board.json --out results_ref.json
+dcdc-check run --in examples/opt_board.json --out results_opt.json
+
+# 端到端比对期望结果（容差 1e-6）
+python -m unittest discover -s tests/e2e -t .
+```
+
+`examples/expected/` 由当前 HEAD 代码实跑生成，不手改数字；度量口径变更后重跑覆盖：
+
+```bash
+python tools/gen_expected.py
+```
+
+四块案例的期望结果（HEAD 实跑值，单位 mm / mm²）：
+
+| 案例 | 回路 | 主电容 | 回路长 | 铜距 | 围合面积 | 过孔 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 参考板 | 输入 | C1 10uF | 8.625213 | 7.459353 | 4.836248 | 0 |
+| 参考板 | 输出 | C7 22uF | 18.924581 | 13.634161 | 15.327753 | 2 |
+| 优化版 | 输入 | C1 10uF | 7.115706 | 5.952386 | 4.408640 | 0 |
+| 优化版 | 输出 | C6 22uF | 12.018268 | 9.930388 | 13.338867 | 0 |
+
+口径备注：
+
+- 围合面积是锚点包络面积，含电感本体禁区绕行；候选 `blocked_bodies` 非空时为"含绕本体"口径，不可脱离该字段单独引用。
+- 上述数值基于当前铜域可见性测地线口径，未与真实回流中心线对照；阈值未标定，结论只出 `INFO`。
+- 案例几何的来源与许可见 [`examples/NOTICE.md`](examples/NOTICE.md)。
 
 ---
 
