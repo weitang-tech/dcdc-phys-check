@@ -1,0 +1,246 @@
+{
+  "id": "REF-BOARD",
+  "input": {
+    "basis": "uncalibrated",
+    "blocked_bodies": [],
+    "candidates": [
+      {
+        "area_err": null,
+        "blocked_bodies": [],
+        "bridges": [
+          {
+            "label": "ic",
+            "mm": 0.57404
+          },
+          {
+            "label": "cap",
+            "mm": 0.59182
+          }
+        ],
+        "cap": "C2",
+        "cap_value": "10uF",
+        "copper_mm": 11.930611,
+        "loop_area_mm2": 7.123986,
+        "loop_path_mm": 13.096471,
+        "loop_via_count": 0,
+        "segments": [
+          {
+            "label": "vin",
+            "mm": 4.491165,
+            "vias": 0
+          },
+          {
+            "label": "gnd",
+            "mm": 7.439446,
+            "vias": 0
+          }
+        ],
+        "via_vdrop_mm": 0.0
+      }
+    ],
+    "cap": "C1",
+    "cap_bridge_mm": 0.59182,
+    "cap_value": "10uF",
+    "copper_mm": 7.459353,
+    "error": null,
+    "gnd_mm": 5.231052,
+    "ic_bridge_mm": 0.57404,
+    "kind": "input",
+    "loop_anchors": [
+      {
+        "designator": "U1",
+        "net": "VIN",
+        "pin": "2",
+        "role": "ic_vin",
+        "x": 7.69874,
+        "y": 9.159281
+      },
+      {
+        "designator": "U1",
+        "net": "$1N14",
+        "pin": "3",
+        "role": "ic_sw",
+        "x": 8.34898,
+        "y": 9.159281
+      },
+      {
+        "designator": "U1",
+        "net": "GND",
+        "pin": "4",
+        "role": "ic_gnd",
+        "x": 8.99922,
+        "y": 9.159281
+      },
+      {
+        "designator": "C1",
+        "net": "GND",
+        "pin": "1",
+        "role": "cap_neg",
+        "x": 5.86486,
+        "y": 4.544101
+      },
+      {
+        "designator": "C1",
+        "net": "VIN",
+        "pin": "2",
+        "role": "cap_pos",
+        "x": 5.86486,
+        "y": 6.545621
+      }
+    ],
+    "loop_area_mm2": 4.836248,
+    "loop_area_polygon": [
+      [
+        7.69874,
+        9.159281
+      ],
+      [
+        8.34898,
+        9.159281
+      ],
+      [
+        8.99922,
+        9.159281
+      ],
+      [
+        5.86486,
+        4.544101
+      ],
+      [
+        5.86486,
+        6.545621
+      ]
+    ],
+    "loop_path_mm": 8.625213,
+    "loop_via_count": 0,
+    "note": null,
+    "ok": true,
+    "verdict": "INFO",
+    "via_vdrop_mm": 0.0,
+    "vin_mm": 2.228301
+  },
+  "output": {
+    "basis": "uncalibrated",
+    "blocked_bodies": [],
+    "candidates": [
+      {
+        "area_err": null,
+        "blocked_bodies": [
+          {
+            "blocker": "L1",
+            "edge": 3
+          }
+        ],
+        "bridges": [
+          {
+            "label": "ind",
+            "mm": 1.4986
+          },
+          {
+            "label": "cap",
+            "mm": 0.59182
+          }
+        ],
+        "cap": "C6",
+        "cap_value": "22uF",
+        "copper_mm": 10.826395,
+        "loop_area_mm2": 18.02472,
+        "loop_path_mm": 12.916815,
+        "loop_via_count": 0,
+        "segments": [
+          {
+            "label": "vout",
+            "mm": 0.9144,
+            "vias": 0
+          },
+          {
+            "label": "gnd",
+            "mm": 9.911995,
+            "vias": 0
+          }
+        ],
+        "via_vdrop_mm": 0.0
+      }
+    ],
+    "cap": "C7",
+    "cap_bridge_mm": 0.59182,
+    "cap_value": "22uF",
+    "copper_mm": 13.634161,
+    "error": null,
+    "gnd_mm": 12.899512,
+    "ind_bridge_mm": 1.4986,
+    "kind": "output",
+    "loop_anchors": [
+      {
+        "designator": "L1",
+        "net": "$1N14",
+        "pin": "2",
+        "role": "ind_sw",
+        "x": 10.94486,
+        "y": 6.919001
+      },
+      {
+        "designator": "L1",
+        "net": "VOUT",
+        "pin": "1",
+        "role": "ind_vout",
+        "x": 13.9446,
+        "y": 6.919001
+      },
+      {
+        "designator": "C7",
+        "net": "VOUT",
+        "pin": "2",
+        "role": "cap_pos",
+        "x": 16.02486,
+        "y": 7.973101
+      },
+      {
+        "designator": "C7",
+        "net": "GND",
+        "pin": "1",
+        "role": "cap_neg",
+        "x": 16.02486,
+        "y": 9.974621
+      },
+      {
+        "designator": "U1",
+        "net": "GND",
+        "pin": "4",
+        "role": "ic_gnd",
+        "x": 8.99922,
+        "y": 9.159281
+      }
+    ],
+    "loop_area_mm2": 15.327753,
+    "loop_area_polygon": [
+      [
+        10.94486,
+        6.919001
+      ],
+      [
+        13.9446,
+        6.919001
+      ],
+      [
+        16.02486,
+        7.973101
+      ],
+      [
+        16.02486,
+        9.974621
+      ],
+      [
+        8.99922,
+        9.159281
+      ]
+    ],
+    "loop_path_mm": 18.924581,
+    "loop_via_count": 2,
+    "note": null,
+    "ok": true,
+    "verdict": "INFO",
+    "via_vdrop_mm": 3.2,
+    "vout_mm": 0.734649
+  }
+}
