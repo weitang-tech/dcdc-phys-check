@@ -120,6 +120,42 @@ def _xy(anchors: List[Dict[str, Any]]) -> List[Tuple[float, float]]:
     return [(float(a["x"]), float(a["y"])) for a in anchors]
 
 
+def _split_envelope(anchors: List[Tuple[float, float]],
+                    env: List[Tuple[float, float]]) -> Optional[List[List[Tuple[float, float]]]]:
+    """把绕行包络多边形按原始锚点切分成逐边折线。
+
+    绕行串按锚点顺序拼接（穿禁区的边在两端锚点之间插入绕行顶点）。这里把每个
+    锚点匹配回绕行串中的位置，相邻锚点之间的子串即为该边折线；匹配失败返回
+    None，调用方回退锚点直连。
+    """
+    n = len(anchors)
+    if not env or n < 3:
+        return None
+    tol = 1e-2
+    pos: List[int] = []
+    used = set()
+    for p in anchors:
+        best_j, best_d = None, tol
+        for j, q in enumerate(env):
+            if j in used:
+                continue
+            d = abs(q[0] - p[0]) + abs(q[1] - p[1])
+            if d < best_d:
+                best_j, best_d = j, d
+        if best_j is None:
+            return None
+        used.add(best_j)
+        pos.append(best_j)
+    paths: List[List[Tuple[float, float]]] = []
+    for i in range(n):
+        a, b = pos[i], pos[(i + 1) % n]
+        seg = env[a:b + 1] if b >= a else env[a:] + env[:b + 1]
+        if len(seg) < 2:
+            return None
+        paths.append(seg)
+    return paths
+
+
 def _bbox(xy: List[Tuple[float, float]]) -> Tuple[float, float, float, float]:
     xs = [p[0] for p in xy]
     ys = [p[1] for p in xy]
@@ -288,6 +324,12 @@ def _render_panel(result: Dict[str, Any], x_offset: int, y_offset: int, scale: f
     tx = _make_transform(area_xy, scale)
     area_pts = [tx(x, y) for x, y in area_xy]
     pts = [tx(float(a["x"]), float(a["y"])) for a in anchors]
+    # 绕行包络按锚点切分成逐边折线；切分失败回退锚点直连。
+    anchor_xy = _xy(anchors)
+    edge_paths = _split_envelope(anchor_xy, area_xy)
+    if edge_paths is None:
+        ring = anchor_xy + anchor_xy[:1]
+        edge_paths = [[ring[i], ring[i + 1]] for i in range(len(anchor_xy))]
     poly = " ".join(f"{x},{y}" for x, y in area_pts)
     # 可用区中心，供标签方位自适应
     cx = PANEL_W / 2
@@ -313,13 +355,18 @@ def _render_panel(result: Dict[str, Any], x_offset: int, y_offset: int, scale: f
     boxes: List[Dict[str, Any]] = []
 
     for i, (_, color, _) in enumerate(edge_style):
-        x1, y1 = pts[i]
-        x2, y2 = pts[(i + 1) % len(pts)]
-        parts.append(
-            f'<line x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" stroke="{color}" stroke-width="2.4"/>'
-        )
+        path = edge_paths[i]
+        for (x1, y1), (x2, y2) in zip(path, path[1:]):
+            p1 = tx(x1, y1)
+            p2 = tx(x2, y2)
+            parts.append(
+                f'<line x1="{p1[0]}" y1="{p1[1]}" x2="{p2[0]}" y2="{p2[1]}" '
+                f'stroke="{color}" stroke-width="2.4"/>'
+            )
         if i in seg_field:
-            mx, my = (x1 + x2) / 2, (y1 + y2) / 2
+            pa = tx(path[0][0], path[0][1])
+            pb = tx(path[-1][0], path[-1][1])
+            mx, my = (pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2
             val = _mm(result.get(seg_field[i]))
             boxes.append({
                 "text": val, "x": mx, "y": my - 6, "anchor": "middle",

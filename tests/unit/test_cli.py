@@ -67,5 +67,99 @@ class TestCliSvg(unittest.TestCase):
         self.assertIn("R2", svg)
 
 
+def _norm_board(cap: str = "C1") -> dict:
+    """归一化板模型（mm）：U1 + 单个输入电容，R1 形状。"""
+    return {
+        "components": [
+            {"designator": "U1", "pads": [
+                {"number": "2", "net": "VIN", "x": 0.0, "y": 0.0},
+                {"number": "3", "net": "SW", "x": 2.5, "y": 0.0},
+                {"number": "4", "net": "GND", "x": 5.0, "y": 0.0},
+            ]},
+            {"designator": cap, "pads": [
+                {"number": "2", "net": "VIN", "x": 0.0, "y": 10.0},
+                {"number": "1", "net": "GND", "x": 5.0, "y": 10.0},
+            ]},
+        ],
+        "lines": [
+            {"net": "VIN", "layer": "1", "width": 1.0, "x1": 0.0, "y1": 10.0, "x2": 0.0, "y2": 0.0},
+            {"net": "GND", "layer": "1", "width": 1.0, "x1": 5.0, "y1": 0.0, "x2": 5.0, "y2": 10.0},
+        ],
+        "vias": [], "pours": [], "fills": [],
+    }
+
+
+def _roles(caps) -> dict:
+    return {"ic": "U1", "input_caps": caps, "sw_net": "SW",
+            "vin_net": "VIN", "gnd_net": "GND"}
+
+
+class TestCliBoardRef(unittest.TestCase):
+    def _run(self, tmp: Path, cases: list) -> list:
+        import tempfile
+        in_json = tmp / "cases.json"
+        in_json.write_text(json.dumps({"cases": cases}), encoding="utf-8")
+        out_json = tmp / "results.json"
+        rc = cli.run(str(in_json), str(out_json))
+        self.assertEqual(rc, 0)
+        return json.loads(out_json.read_text(encoding="utf-8"))["results"]
+
+    def test_inline_dict_board_compatible(self):
+        import tempfile
+        tmp = Path(tempfile.mkdtemp())
+        res = self._run(tmp, [{"id": "A", "board": _norm_board(), "roles": _roles(["C1"])}])
+        self.assertTrue(res[0]["ok"])
+        self.assertEqual(res[0]["cap"], "C1")
+
+    def test_string_path_board_file_relative(self):
+        import tempfile
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "boards").mkdir()
+        (tmp / "boards" / "b.json").write_text(json.dumps(_norm_board()), encoding="utf-8")
+        res = self._run(tmp, [{"id": "A", "board": "boards/b.json", "roles": _roles(["C1"])}])
+        self.assertTrue(res[0]["ok"])
+
+    def test_file_object_board_source(self):
+        import tempfile
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "b.json").write_text(json.dumps(_norm_board()), encoding="utf-8")
+        res = self._run(tmp, [{"id": "A", "board": {"file": "b.json", "source": "board"},
+                               "roles": _roles(["C1"])}])
+        self.assertTrue(res[0]["ok"])
+
+    def test_rejects_dump_package(self):
+        import tempfile
+        tmp = Path(tempfile.mkdtemp())
+        dump = {"ok": True, "value": {"components": [], "pads": [], "lines": [],
+                                      "vias": [], "pours": []}}
+        (tmp / "d.json").write_text(json.dumps(dump), encoding="utf-8")
+        with self.assertRaises(ValueError):
+            cli._load_board_file("d.json", tmp)
+
+
+class TestCliExport(unittest.TestCase):
+    def test_export_writes_table_manifest_figure(self):
+        import tempfile
+        tmp = Path(tempfile.mkdtemp())
+        case = {"id": "A", "project": "REF", "board": _norm_board("C1"),
+                "roles": _roles(["C1"])}
+        in_json = tmp / "cases.json"
+        in_json.write_text(json.dumps({"cases": [case]}), encoding="utf-8")
+        out_dir = tmp / "out"
+        rc = cli.export(str(in_json), str(out_dir))
+        self.assertEqual(rc, 0)
+        proj_dir = out_dir / "REF"
+        metrics = json.loads((proj_dir / "metrics.json").read_text(encoding="utf-8"))
+        self.assertEqual(len(metrics["rows"]), 1)
+        row = metrics["rows"][0]
+        self.assertEqual(row["project"], "REF")
+        self.assertEqual(row["role"], "primary")
+        self.assertTrue(row["figure"])
+        man = json.loads((proj_dir / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(man["project"], "REF")
+        self.assertTrue((proj_dir / man["rows"][0]["figure"]).exists())
+        self.assertTrue((proj_dir / "metrics.csv").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

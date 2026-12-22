@@ -108,6 +108,43 @@ class TestLoopSvg(unittest.TestCase):
         xs = [float(m) for m in re.findall(r'<text x="([-\d.]+)"', svg)]
         self.assertTrue(all(loop_svg.LABEL_SAFE - 1 <= x <= loop_svg.PANEL_W - loop_svg.LABEL_SAFE + 1 for x in xs))
 
+    def test_split_envelope_straight(self):
+        anchors = [(0.0, 0.0), (2.5, 0.0), (5.0, 0.0), (5.0, 10.0), (0.0, 10.0)]
+        paths = loop_svg._split_envelope(anchors, anchors)
+        self.assertIsNotNone(paths)
+        self.assertEqual(len(paths), 5)
+        self.assertTrue(all(len(p) == 2 for p in paths))
+
+    def test_split_envelope_routed_edge(self):
+        anchors = [(10.866, 8.918), (13.866, 8.918), (15.692, 8.966),
+                   (15.692, 6.967), (9.507, 10.937)]
+        # 边 3（cap_neg → ic_gnd）绕本体外插入两个顶点
+        env = [anchors[0], anchors[1], anchors[2], anchors[3],
+               (14.616, 6.768), (10.116, 6.768), anchors[4]]
+        paths = loop_svg._split_envelope(anchors, env)
+        self.assertIsNotNone(paths)
+        # 绕行边保留两个插入顶点，其余边两端直连
+        self.assertEqual(len(paths[3]), 4)
+        self.assertEqual(paths[3][1], (14.616, 6.768))
+        self.assertEqual(paths[3][2], (10.116, 6.768))
+        for i in (0, 1, 2, 4):
+            self.assertEqual(len(paths[i]), 2)
+
+    def test_render_routed_polyline(self):
+        r = _ok_result("OPT")
+        r["kind"] = "output"
+        r["cap"] = "C6"
+        r["blocked_bodies"] = [{"edge": 3, "blocker": "L1"}]
+        anchors = r["loop_anchors"]
+        env = [[a["x"], a["y"]] for a in anchors]
+        # 在 cap_neg(索引3) → ic_gnd(索引4) 之间插入两个绕行顶点
+        env.insert(4, [14.616, 6.768])
+        env.insert(5, [10.116, 6.768])
+        r["loop_area_polygon"] = env
+        svg = loop_svg.render_loop(r)
+        # 5 条边 + 2 个绕行插入顶点 = 7 段线
+        self.assertEqual(svg.count("<line"), 7)
+
 
 if __name__ == "__main__":
     unittest.main()

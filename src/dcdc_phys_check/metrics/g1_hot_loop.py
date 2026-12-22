@@ -414,24 +414,33 @@ def _route_edge(a: Tuple[float, float], b: Tuple[float, float], poly: Polygon,
 
 def _route_envelope(anchors: List[Dict[str, Any]],
                     obstacle: Optional[List[Tuple[float, float]]]
-                    ) -> List[Tuple[float, float]]:
-    """穿电感禁区的包络边绕到本体外，返回修正后顶点坐标串；无禁区回退原锚点。"""
+                    ) -> Tuple[List[Tuple[float, float]], List[List[Tuple[float, float]]]]:
+    """穿电感禁区的包络边绕到本体外。
+
+    返回 ``(routed_pts, edge_paths)``：``routed_pts`` 为修正后包络顶点串（算面积用），
+    ``edge_paths`` 为每条锚点边的绕行折线（渲染边线沿此绘制）；无禁区回退原锚点直连。
+    """
     pts = [(float(a["x"]), float(a["y"])) for a in anchors]
     if not obstacle:
-        return pts
+        edge_paths = [[pts[i], pts[(i + 1) % len(pts)]] for i in range(len(pts))]
+        return pts, edge_paths
     try:
         poly = Polygon(obstacle)
         if poly.is_empty:
-            return pts
+            edge_paths = [[pts[i], pts[(i + 1) % len(pts)]] for i in range(len(pts))]
+            return pts, edge_paths
     except (GEOSException, ValueError):
-        return pts
+        edge_paths = [[pts[i], pts[(i + 1) % len(pts)]] for i in range(len(pts))]
+        return pts, edge_paths
     n = len(pts)
     all_edges = [(pts[k], pts[(k + 1) % n]) for k in range(n)]
     routed: List[Tuple[float, float]] = []
+    edge_paths: List[List[Tuple[float, float]]] = []
     for i in range(n):
         seg = _route_edge(pts[i], pts[(i + 1) % n], poly, all_edges)
+        edge_paths.append(seg)
         routed.extend(seg[:-1])
-    return routed
+    return routed, edge_paths
 
 
 def _ind_polygon(comp: Dict[str, Any]) -> Optional[List[Tuple[float, float]]]:
@@ -631,7 +640,7 @@ def _measure_candidate(board: Dict[str, Any], spec: Dict[str, Any],
             bodies.append((ind_des, ind_poly_pts))
     blocked = _body_blockers(anchors, bodies)
     # 穿电感禁区的边绕到本体外，在修正后的合法多边形上算面积；绕行不可达回退原边。
-    routed_pts = _route_envelope(anchors, ind_poly_pts)
+    routed_pts, edge_paths = _route_envelope(anchors, ind_poly_pts)
     area, area_err = _polygon_area(routed_pts)
     if blocked and area_err == E_SELF_INTERSECT:
         # 绕行后仍不自洽：原始包络穿禁区，标记 body_blocked 作为参考。
@@ -649,6 +658,7 @@ def _measure_candidate(board: Dict[str, Any], spec: Dict[str, Any],
         "copper_mm": round(copper, 6),
         "anchors": anchors,
         "area_polygon": [[round(x, 6), round(y, 6)] for x, y in routed_pts],
+        "edge_paths": [[[round(x, 6), round(y, 6)] for x, y in path] for path in edge_paths],
         "segments": [{"label": k, "mm": round(seg_len[k], 6), "vias": seg_via[k]} for k in seg_len],
         "bridges": [{"label": k, "mm": round(bridge_len[k], 6)} for k in bridge_len],
     }
@@ -677,10 +687,15 @@ def analyze(board: Dict[str, Any], roles: Dict[str, Any],
     """对单块板跑 G1 热回路分析，返回结果 dict。
 
     thickness_mm：板厚（mm），过孔垂直段按 板厚 × 孔数 计入回路总长；
-    缺省取 roles["board_thickness_mm"]，再缺省 DEFAULT_THICKNESS_MM（0.0，不计板厚）。
+    取值顺序：显式参数 → ``roles.board_thickness_mm`` → ``board.board_thickness_mm``
+    → 缺省 DEFAULT_THICKNESS_MM（0.0，不计板厚）。
+    孔数 > 0 而板厚缺失（<= 0）时，结果置 ``thickness_missing=True`` 供上游标记，
+    不静默当作合理的 0 板厚。
     """
     if thickness_mm is None:
-        thickness_mm = roles.get("board_thickness_mm", DEFAULT_THICKNESS_MM)
+        thickness_mm = roles.get("board_thickness_mm")
+        if thickness_mm is None:
+            thickness_mm = board.get("board_thickness_mm", DEFAULT_THICKNESS_MM)
     result: Dict[str, Any] = {
         "ok": False,
         "loop_path_mm": None,
@@ -692,6 +707,7 @@ def analyze(board: Dict[str, Any], roles: Dict[str, Any],
         "basis": "uncalibrated",
         "note": None,
         "error": None,
+        "board_thickness_mm": thickness_mm,
     }
 
     kind = _detect_kind(roles)
@@ -740,11 +756,16 @@ def analyze(board: Dict[str, Any], roles: Dict[str, Any],
     result["via_vdrop_mm"] = primary["via_vdrop_mm"]
     result["loop_anchors"] = primary["anchors"]
     result["loop_area_polygon"] = primary.get("area_polygon")
+    result["edge_paths"] = primary.get("edge_paths")
     result["kind"] = kind
     result["cap"] = primary["cap"]
     result["cap_value"] = primary["cap_value"]
     result["copper_mm"] = primary["copper_mm"]
     result["blocked_bodies"] = primary.get("blocked_bodies")
+    # 孔数 > 0 而板厚缺失（<= 0）：垂直段被按 0 计，标记交上游，不静默放行。
+    thickness_missing = (result["loop_via_count"] or 0) > 0 and not (
+        thickness_mm is not None and thickness_mm > 0)
+    result["thickness_missing"] = thickness_missing
     if kind == "input":
         for k in ("vin_mm", "gnd_mm", "ic_bridge_mm", "cap_bridge_mm"):
             result[k] = primary[k]
@@ -755,8 +776,11 @@ def analyze(board: Dict[str, Any], roles: Dict[str, Any],
         {"cap": c["cap"], "cap_value": c["cap_value"], "loop_path_mm": c["loop_path_mm"],
          "loop_area_mm2": c["loop_area_mm2"], "loop_via_count": c["loop_via_count"],
          "via_vdrop_mm": c["via_vdrop_mm"], "copper_mm": c["copper_mm"],
+         "anchors": c.get("anchors"), "area_polygon": c.get("area_polygon"),
+         "edge_paths": c.get("edge_paths"),
          "segments": c["segments"], "bridges": c["bridges"],
-         "area_err": c.get("area_err"), "blocked_bodies": c.get("blocked_bodies")}
+         "area_err": c.get("area_err"), "blocked_bodies": c.get("blocked_bodies"),
+         "thickness_missing": thickness_missing}
         for c in candidates
         if c["cap"] != primary["cap"]
     ]

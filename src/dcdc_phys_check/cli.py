@@ -13,7 +13,8 @@ if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
 from dcdc_phys_check.metrics import g1_hot_loop  # noqa: E402
-from dcdc_phys_check.report import loop_svg  # noqa: E402
+from dcdc_phys_check.metrics import export as export_mod  # noqa: E402
+from dcdc_phys_check.report import loop_svg, board_svg  # noqa: E402
 
 
 def _strip_expect(cases: list) -> list:
@@ -24,25 +25,69 @@ def _strip_expect(cases: list) -> list:
     return cleaned
 
 
+def _expand_case(case: dict) -> list:
+    """单条 case 归一化：roles 含 input/output 子 dict 时展开成两条，否则原样。"""
+    roles = case.get("roles")
+    if isinstance(roles, dict) and (isinstance(roles.get("input"), dict)
+                                    or isinstance(roles.get("output"), dict)):
+        expanded = []
+        base_id = case.get("id", "board")
+        for kind in ("input", "output"):
+            if isinstance(roles.get(kind), dict):
+                c = {k: v for k, v in case.items() if k != "roles"}
+                c["roles"] = roles[kind]
+                c["id"] = f"{base_id}-{kind}"
+                expanded.append(c)
+        return expanded
+    return [case]
+
+
 def _expand_cases(data: dict) -> list:
     """归一化输入为平铺 case 列表 [{id, board, roles}, ...]。
 
     支持两种结构：
     - 旧平铺：{"cases": [{id, board, roles}, ...]}
     - examples 单板：{id, board, roles: {"input": {...}, "output": {...}}}
-      按回路展开成两条，id 追加 -input / -output 后缀。
+      混合 roles 按回路展开成两条，id 追加 -input / -output 后缀。
     """
     if isinstance(data, dict) and "cases" in data:
-        return _strip_expect(data["cases"])
+        cases = _strip_expect(data["cases"])
+        return [c for case in cases for c in _expand_case(case)]
     if isinstance(data, dict) and "board" in data and "roles" in data:
-        roles = data["roles"]
-        cases = []
-        for kind in ("input", "output"):
-            if isinstance(roles.get(kind), dict):
-                cases.append({"id": f"{data.get('id', 'board')}-{kind}",
-                              "board": data["board"], "roles": roles[kind]})
-        return cases
+        return _expand_case(data)
     return []
+
+
+def _load_board_file(path, base_dir, source=None, cache=None):
+    """加载归一化 board 模型文件。
+
+    公开仓不含平台适配层：文件只接受归一化 board dict；EDA dump 包装
+    （``{ok, value: ...}``）需先经私有适配层转换，这里直接报错。
+    同一路径在 run 内只加载一次。
+    """
+    p = Path(path)
+    if not p.is_absolute():
+        p = base_dir / p
+    key = str(p.resolve())
+    if cache is not None and key in cache:
+        return cache[key]
+
+    raw = json.loads(p.read_text(encoding="utf-8"))
+    if source == "dump" or (isinstance(raw, dict) and "value" in raw):
+        raise ValueError("公开仓只接受归一化 board 模型；EDA dump 包装需先经适配层转换")
+    board = raw
+    if cache is not None:
+        cache[key] = board
+    return board
+
+
+def _resolve_board(ref, base_dir, cache):
+    """归一化 case.board 入参：内嵌 dict / 路径字符串 / {file, source} 引用。"""
+    if isinstance(ref, dict) and "file" in ref:
+        return _load_board_file(ref["file"], base_dir, ref.get("source"), cache)
+    if isinstance(ref, str):
+        return _load_board_file(ref, base_dir, None, cache)
+    return ref
 
 
 def _safe_name(*parts: object) -> str:
@@ -65,10 +110,14 @@ def _svg_case_name(r: dict) -> str:
 def run(in_path: str, out_path: str) -> int:
     data = json.loads(Path(in_path).read_text(encoding="utf-8"))
     cases = _expand_cases(data)
+    base_dir = Path(in_path).resolve().parent
+    board_cache: dict = {}
     results = []
     all_ok = True
     for case in cases:
-        res = g1_hot_loop.analyze(case["board"], case["roles"])
+        board = _resolve_board(case["board"], base_dir, board_cache)
+        thickness = case.get("board_thickness_mm") or case["roles"].get("board_thickness_mm")
+        res = g1_hot_loop.analyze(board, case["roles"], thickness_mm=thickness)
         res["id"] = case["id"]
         results.append(res)
         if not res["ok"]:
@@ -82,6 +131,38 @@ def run(in_path: str, out_path: str) -> int:
     json.dump(payload, sys.stdout, ensure_ascii=False, indent=2)
     sys.stdout.write("\n")
     return 0 if all_ok else 1
+
+
+def export(in_path: str, out_dir: str) -> int:
+    """标准化出口：按工程自包含目录落盘（行表 JSON/CSV + manifest + 主回路单图）。"""
+    data = json.loads(Path(in_path).read_text(encoding="utf-8"))
+    cases = _expand_cases(data)
+    base_dir = Path(in_path).resolve().parent
+    board_cache: dict = {}
+    out = Path(out_dir)
+    rows: list = []
+    fig_jobs: list = []
+    for case in cases:
+        board = _resolve_board(case["board"], base_dir, board_cache)
+        roles = case["roles"]
+        thickness = case.get("board_thickness_mm") or roles.get("board_thickness_mm")
+        res = g1_hot_loop.analyze(board, roles, thickness_mm=thickness)
+        project = case.get("project") or case.get("id") or "board"
+        dcdc = roles.get("ic")
+        rows.extend(export_mod.rows_from_result(project, dcdc, res))
+        if res.get("ok"):
+            fig = export_mod.figure_name(dcdc, res.get("kind"), res.get("cap"))
+            fig_jobs.append((project, fig, board, res, roles))
+    export_mod.attach_figures(rows)
+    manifest = export_mod.write_outputs(rows, out)
+    for project, fig, board, res, roles in fig_jobs:
+        pdir = export_mod.project_dir(out, project)
+        pdir.mkdir(parents=True, exist_ok=True)
+        svg = board_svg.render_board_loop(board, res, inductor=roles.get("inductor"))
+        (pdir / fig).write_text(svg, encoding="utf-8")
+    sys.stdout.write(f"exported {len(rows)} rows "
+                     f"({len(manifest['projects'])} projects) → {out}\n")
+    return 0
 
 
 def render_svg(in_path: str, out_path: str, layout: str = "case") -> int:
@@ -118,11 +199,16 @@ def main() -> None:
     s.add_argument("--out", dest="out_path", default="")
     s.add_argument("--layout", choices=["case", "vertical", "horizontal"], default="case",
                    help="case=一 case 一图（默认）；vertical/horizontal=多板并排堆叠")
+    e = sub.add_parser("export", help="标准化出口：汇总行表 + 单图 + manifest")
+    e.add_argument("--in", dest="in_path", required=True)
+    e.add_argument("--out", dest="out_dir", required=True)
     args = parser.parse_args()
     if args.cmd == "run":
         sys.exit(run(args.in_path, args.out_path))
     if args.cmd == "svg":
         sys.exit(render_svg(args.in_path, args.out_path, args.layout))
+    if args.cmd == "export":
+        sys.exit(export(args.in_path, args.out_dir))
 
 
 if __name__ == "__main__":

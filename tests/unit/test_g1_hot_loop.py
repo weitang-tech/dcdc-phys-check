@@ -103,6 +103,20 @@ class TestG1HotLoop(unittest.TestCase):
         self.assertEqual(res["loop_via_count"], 1)
         self.assertAlmostEqual(res["loop_path_mm"], 30.0, delta=TOL)
 
+    def test_thickness_missing_flag(self) -> None:
+        # 有孔而板厚缺省 0：置缺失标记，垂直段不计。
+        res = g1_hot_loop.analyze(_r1_board(with_via=True), ROLES)
+        self.assertTrue(res["thickness_missing"])
+        self.assertEqual(res["via_vdrop_mm"], 0.0)
+        # 显式给板厚 1.6：不缺失，垂直段 = 1.6 × 1 孔。
+        res = g1_hot_loop.analyze(_r1_board(with_via=True), ROLES, thickness_mm=1.6)
+        self.assertFalse(res["thickness_missing"])
+        self.assertAlmostEqual(res["via_vdrop_mm"], 1.6, delta=TOL)
+        self.assertAlmostEqual(res["loop_path_mm"], 31.6, delta=TOL)
+        # 无孔板不缺板厚。
+        res0 = g1_hot_loop.analyze(_r1_board(with_via=False), ROLES)
+        self.assertFalse(res0["thickness_missing"])
+
     def test_self_intersecting(self) -> None:
         # 锚点顺序围成蝴蝶结（对角线交叉），面积分支应判自交
         anchors = [
@@ -236,7 +250,7 @@ class TestG1HotLoop(unittest.TestCase):
             {"x": 6.0, "y": -2.0, "designator": "C1"},
             {"x": 0.0, "y": 2.0, "designator": "U1"},
         ]
-        routed = g1_hot_loop._route_envelope(anchors, obstacle)
+        routed, _ = g1_hot_loop._route_envelope(anchors, obstacle)
         poly = Polygon(routed)
         self.assertTrue(poly.is_valid)
         self.assertGreater(poly.area, 0.0)
