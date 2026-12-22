@@ -15,6 +15,7 @@ if str(_SRC) not in sys.path:
 from dcdc_phys_check.metrics import g1_hot_loop  # noqa: E402
 from dcdc_phys_check.metrics import export as export_mod  # noqa: E402
 from dcdc_phys_check.report import loop_svg, board_svg  # noqa: E402
+from dcdc_phys_check import adapters  # noqa: E402
 
 
 def _strip_expect(cases: list) -> list:
@@ -56,6 +57,25 @@ def _expand_cases(data: dict) -> list:
     if isinstance(data, dict) and "board" in data and "roles" in data:
         return _expand_case(data)
     return []
+
+
+def _cases_from_file(in_path: str) -> tuple:
+    """``--in`` 入口：读 case 文件，返回 (平铺 cases, 基准目录)。"""
+    data = json.loads(Path(in_path).read_text(encoding="utf-8"))
+    return _expand_cases(data), Path(in_path).resolve().parent
+
+
+def _cases_from_project(project: str, roles_path: str) -> tuple:
+    """``--project`` 入口：工程经注册后端转 board，配合 roles.json 装配 cases。
+
+    返回 (平铺 cases, 基准目录)；工程后端缺失 / 返回非法时抛适配层错误。
+    """
+    board = adapters.load_project(project)
+    data = json.loads(Path(roles_path).read_text(encoding="utf-8"))
+    roles = {k: v for k, v in (("input", data.get("input")),
+                                ("output", data.get("output"))) if v}
+    case = {"project": project or data.get("project"), "board": board, "roles": roles}
+    return _expand_case(case), Path(roles_path).resolve().parent
 
 
 def _load_board_file(path, base_dir, source=None, cache=None):
@@ -107,10 +127,7 @@ def _svg_case_name(r: dict) -> str:
     return _safe_name(*parts)
 
 
-def run(in_path: str, out_path: str) -> int:
-    data = json.loads(Path(in_path).read_text(encoding="utf-8"))
-    cases = _expand_cases(data)
-    base_dir = Path(in_path).resolve().parent
+def run_cases(cases: list, base_dir: Path, out_path: str) -> int:
     board_cache: dict = {}
     results = []
     all_ok = True
@@ -133,11 +150,13 @@ def run(in_path: str, out_path: str) -> int:
     return 0 if all_ok else 1
 
 
-def export(in_path: str, out_dir: str) -> int:
+def run(in_path: str, out_path: str) -> int:
+    cases, base_dir = _cases_from_file(in_path)
+    return run_cases(cases, base_dir, out_path)
+
+
+def export_cases(cases: list, base_dir: Path, out_dir: str) -> int:
     """标准化出口：按工程自包含目录落盘（行表 JSON/CSV + manifest + 主回路单图）。"""
-    data = json.loads(Path(in_path).read_text(encoding="utf-8"))
-    cases = _expand_cases(data)
-    base_dir = Path(in_path).resolve().parent
     board_cache: dict = {}
     out = Path(out_dir)
     rows: list = []
@@ -165,6 +184,11 @@ def export(in_path: str, out_dir: str) -> int:
     return 0
 
 
+def export(in_path: str, out_dir: str) -> int:
+    cases, base_dir = _cases_from_file(in_path)
+    return export_cases(cases, base_dir, out_dir)
+
+
 def render_svg(in_path: str, out_path: str, layout: str = "case") -> int:
     data = json.loads(Path(in_path).read_text(encoding="utf-8"))
     results = data.get("results", data) if isinstance(data, dict) else data
@@ -188,11 +212,26 @@ def render_svg(in_path: str, out_path: str, layout: str = "case") -> int:
     return 0
 
 
+def _load_source(args, parser):
+    """装配 case 列表：``--in`` 读 case 文件；``--project`` 走注册后端 + roles.json。"""
+    if args.in_path and args.project:
+        parser.error("--in 与 --project 互斥，只能给一个")
+    if args.project:
+        if not args.roles_path:
+            parser.error("--project 需配合 --roles roles.json")
+        return _cases_from_project(args.project, args.roles_path)
+    if args.in_path:
+        return _cases_from_file(args.in_path)
+    parser.error("需提供 --in cases.json 或 --project <工程>")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="dcdc_phys_check")
     sub = parser.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("run", help="跑 G1 热回路度量")
-    p.add_argument("--in", dest="in_path", required=True)
+    p.add_argument("--in", dest="in_path", default="")
+    p.add_argument("--project", default="", help="工程路径 / uuid（经注册后端转板模型）")
+    p.add_argument("--roles", dest="roles_path", default="", help="位号级 roles.json")
     p.add_argument("--out", dest="out_path", default="")
     s = sub.add_parser("svg", help="从度量结果 JSON 生成示意 SVG")
     s.add_argument("--in", dest="in_path", required=True)
@@ -200,15 +239,26 @@ def main() -> None:
     s.add_argument("--layout", choices=["case", "vertical", "horizontal"], default="case",
                    help="case=一 case 一图（默认）；vertical/horizontal=多板并排堆叠")
     e = sub.add_parser("export", help="标准化出口：汇总行表 + 单图 + manifest")
-    e.add_argument("--in", dest="in_path", required=True)
+    e.add_argument("--in", dest="in_path", default="")
+    e.add_argument("--project", default="", help="工程路径 / uuid（经注册后端转板模型）")
+    e.add_argument("--roles", dest="roles_path", default="", help="位号级 roles.json")
     e.add_argument("--out", dest="out_dir", required=True)
     args = parser.parse_args()
-    if args.cmd == "run":
-        sys.exit(run(args.in_path, args.out_path))
-    if args.cmd == "svg":
-        sys.exit(render_svg(args.in_path, args.out_path, args.layout))
-    if args.cmd == "export":
-        sys.exit(export(args.in_path, args.out_dir))
+    try:
+        if args.cmd == "run":
+            cases, base = _load_source(args, parser)
+            sys.exit(run_cases(cases, base, args.out_path))
+        if args.cmd == "svg":
+            sys.exit(render_svg(args.in_path, args.out_path, args.layout))
+        if args.cmd == "export":
+            cases, base = _load_source(args, parser)
+            sys.exit(export_cases(cases, base, args.out_dir))
+    except adapters.BackendNotAvailableError as e:
+        sys.stderr.write(str(e) + "\n")
+        sys.exit(2)
+    except (RuntimeError, ValueError, OSError, json.JSONDecodeError) as e:
+        sys.stderr.write(f"工程入口失败：{e}\n")
+        sys.exit(1)
 
 
 if __name__ == "__main__":

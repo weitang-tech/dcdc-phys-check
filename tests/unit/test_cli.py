@@ -1,4 +1,5 @@
 """CLI 入口单测：run 度量、svg case 级单图出口。"""
+import argparse
 import json
 import sys
 import unittest
@@ -9,7 +10,7 @@ _SRC = _ROOT / "src"
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
-from dcdc_phys_check import cli
+from dcdc_phys_check import cli, adapters
 
 
 def _good_result(rid: str, kind: str = "input", cap: str = "C1") -> dict:
@@ -159,6 +160,59 @@ class TestCliExport(unittest.TestCase):
         self.assertEqual(man["project"], "REF")
         self.assertTrue((proj_dir / man["rows"][0]["figure"]).exists())
         self.assertTrue((proj_dir / "metrics.csv").exists())
+
+
+class TestCliProjectEntry(unittest.TestCase):
+    """023 P2：--project 骨架 + 加载器协议注册点。"""
+
+    def tearDown(self) -> None:
+        adapters._PROJECT_LOADERS.clear()
+
+    def _roles_file(self, tmp: Path, data: dict) -> Path:
+        p = tmp / "roles.json"
+        p.write_text(json.dumps(data), encoding="utf-8")
+        return p
+
+    def test_A7_empty_registry_rejects_project(self):
+        # 公开仓注册表为空：--project 给可读后端缺失报错，不抛栈。
+        with self.assertRaises(adapters.BackendNotAvailableError):
+            adapters.load_project("OPT")
+
+    def test_project_entry_runs_with_registered_loader(self):
+        import tempfile
+        tmp = Path(tempfile.mkdtemp())
+        board = _norm_board("C1")
+        adapters.register_project_loader("test", lambda proj: board)
+        roles_path = self._roles_file(
+            tmp, {"project": "OPT", "input": {"ic": "U1", "caps": ["C1"]}})
+        cases, base = cli._cases_from_project("OPT", str(roles_path))
+        self.assertEqual(len(cases), 1)
+        out = tmp / "results.json"
+        rc = cli.run_cases(cases, base, str(out))
+        self.assertEqual(rc, 0)
+        res = json.loads(out.read_text(encoding="utf-8"))["results"]
+        self.assertTrue(res[0]["ok"], res[0].get("note"))
+        self.assertEqual(res[0]["cap"], "C1")
+
+    def test_A6_in_and_project_mutex(self):
+        # A6：--in 与 --project 同时给 → 参数错误（退出码 2）。
+        class _Parser:
+            def error(self, msg):
+                raise SystemExit(2)
+
+        args = argparse.Namespace(in_path="cases.json", project="OPT", roles_path="r.json")
+        with self.assertRaises(SystemExit):
+            cli._load_source(args, _Parser())
+
+    def test_project_requires_roles(self):
+        # --project 缺 --roles → 参数错误。
+        class _Parser:
+            def error(self, msg):
+                raise SystemExit(2)
+
+        args = argparse.Namespace(in_path="", project="OPT", roles_path="")
+        with self.assertRaises(SystemExit):
+            cli._load_source(args, _Parser())
 
 
 if __name__ == "__main__":

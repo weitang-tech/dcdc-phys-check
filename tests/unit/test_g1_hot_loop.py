@@ -295,6 +295,66 @@ class TestG1HotLoop(unittest.TestCase):
                          + sum(b["mm"] for b in cand["bridges"]) + cand["via_vdrop_mm"])
                 self.assertAlmostEqual(c_bal, cand["loop_path_mm"], delta=1e-4)
 
+    # ---- 023 P0：位号级 roles 归一化与网络反查 ----
+    def _compare_fields(self, a: dict, b: dict, fields: list[str]) -> None:
+        for k in fields:
+            self.assertAlmostEqual(a[k], b[k], delta=TOL, msg=k)
+
+    def test_A1_designator_roles_match_network_roles(self) -> None:
+        # A1 硬门槛：位号级 roles（不填网络名）与网络级结果逐位一致。
+        in_fields = ["loop_path_mm", "loop_area_mm2", "copper_mm", "loop_via_count",
+                     "vin_mm", "gnd_mm", "ic_bridge_mm", "cap_bridge_mm"]
+        net_in = g1_hot_loop.analyze(_r1_board(), ROLES)
+        des_in = g1_hot_loop.analyze(_r1_board(), {"ic": "U1", "input_caps": ["C1"]})
+        self.assertTrue(des_in["ok"])
+        self._compare_fields(net_in, des_in, in_fields)
+
+        # 新键 caps → input_caps 映射同口径。
+        des_caps = g1_hot_loop.analyze(_r1_board(), {"ic": "U1", "caps": ["C1"]})
+        self._compare_fields(net_in, des_caps, in_fields)
+
+        out_fields = ["loop_path_mm", "loop_area_mm2", "copper_mm", "loop_via_count",
+                      "vout_mm", "gnd_mm", "ind_bridge_mm", "cap_bridge_mm"]
+        net_out = g1_hot_loop.analyze(_output_board(), ROLES_OUT)
+        des_out = g1_hot_loop.analyze(_output_board(),
+                                      {"ic": "U1", "inductor": "L1", "out_caps": ["C1"]})
+        self.assertTrue(des_out["ok"])
+        self._compare_fields(net_out, des_out, out_fields)
+
+    def test_A2_net_rename_lookup_survives_dead_net_name_breaks(self) -> None:
+        # A2：SW 改名 SW_X，位号级反查仍跑通；写死旧网络名 SW 的旧 roles 断裂。
+        board = _r1_board()
+        for pad in board["components"][0]["pads"]:
+            if pad["net"] == "SW":
+                pad["net"] = "SW_X"
+        des = g1_hot_loop.analyze(board, {"ic": "U1", "input_caps": ["C1"]})
+        self.assertTrue(des["ok"], des.get("note"))
+        dead = g1_hot_loop.analyze(board, ROLES)
+        self.assertFalse(dead["ok"])
+        self.assertEqual(dead["error"], "missing_anchor")
+
+    def test_A3_unknown_ic_designator(self) -> None:
+        # A3：ic 位号写错 → missing_anchor，报错点名，不抛栈。
+        res = g1_hot_loop.analyze(_r1_board(), {"ic": "U9", "input_caps": ["C1"]})
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["error"], "missing_anchor")
+        self.assertIn("U9", res["note"])
+
+    def test_A4_orphan_cap_skipped_with_note(self) -> None:
+        # A4：混入一颗与芯片无网络交集的电容，跳过并提示，主回路仍出数。
+        board = _r1_board()
+        board["components"].append({
+            "designator": "C2",
+            "pads": [
+                {"number": "2", "net": "VCC", "x": 8.0, "y": 0.0},
+                {"number": "1", "net": "VCC", "x": 8.0, "y": 10.0},
+            ],
+        })
+        res = g1_hot_loop.analyze(board, {"ic": "U1", "input_caps": ["C1", "C2"]})
+        self.assertTrue(res["ok"], res.get("note"))
+        self.assertIn("C2", res["note"])
+        self.assertEqual(res["cap"], "C1")
+
 
 if __name__ == "__main__":
     unittest.main()

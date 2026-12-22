@@ -312,6 +312,158 @@ def _pad_by_net(comp: Dict[str, Any], net: str) -> Optional[Dict[str, Any]]:
     return None
 
 
+# 地网络名（名称匹配优先，反查 gnd_net 用）
+_GND_NAMES = {"GND", "AGND", "DGND", "PGND", "VSS", "VSSA"}
+
+
+def _comp_net_set(board: Dict[str, Any], des: str) -> Tuple[Optional[Dict[str, Any]], List[str]]:
+    """按位号取器件及其去重后的焊盘网络列表；器件缺失返回 (None, [])。"""
+    comp = _find_comp(board, des)
+    if comp is None:
+        return None, []
+    nets: List[str] = []
+    for pad in comp.get("pads") or []:
+        net = pad.get("net")
+        if net and net not in nets:
+            nets.append(net)
+    return comp, nets
+
+
+def _is_gnd_net(net: str) -> bool:
+    return str(net).strip().upper() in _GND_NAMES
+
+
+def _infer_gnd(ic_nets: List[str], cap_net_sets: List[List[str]]) -> Optional[str]:
+    """反查地网络：名称匹配优先；无名称匹配时取芯片与电容共有网络，唯一才成立。"""
+    for n in ic_nets:
+        if _is_gnd_net(n):
+            return n
+    common = set(ic_nets)
+    for s in cap_net_sets:
+        common &= set(s)
+    gnd_named = [n for n in common if _is_gnd_net(n)]
+    if gnd_named:
+        return gnd_named[0]
+    if len(common) == 1:
+        return next(iter(common))
+    return None
+
+
+def _normalize_roles(board: Dict[str, Any], roles: Dict[str, Any], kind: str
+                     ) -> Tuple[Dict[str, Any], Optional[str], Optional[str]]:
+    """位号级 roles 归一化：新键映射 + 器件预检 + 网络反查。
+
+    返回 ``(roles_norm, error, note)``；``error`` 为 None 时 ``roles_norm`` 可直接进
+    校验与规格构建。已显式给出的 ``*_net`` 作为覆盖，不参与反查。度量口径不变。
+    """
+    r = dict(roles or {})
+    notes: List[str] = []
+
+    # 电容键映射：新格式 caps → 内部 input_caps/out_caps；旧键直接透传
+    if kind == "input":
+        if "input_caps" not in r and "caps" in r:
+            r["input_caps"] = r["caps"]
+        cap_key = "input_caps"
+    else:
+        if "out_caps" not in r and "caps" in r:
+            r["out_caps"] = r["caps"]
+        cap_key = "out_caps"
+
+    # 芯片位号预检
+    ic_des = str(r.get("ic") or "")
+    if not ic_des:
+        return r, E_INVALID_INPUT, "未指定芯片器件位号 ic"
+    if _find_comp(board, ic_des) is None:
+        return r, E_MISSING_ANCHOR, f"找不到芯片器件：{ic_des}"
+    _, ic_nets = _comp_net_set(board, ic_des)
+
+    # 电感位号预检（输出回路）
+    ind_des = str(r.get("inductor") or "") if kind == "output" else ""
+    ind_nets: List[str] = []
+    if kind == "output":
+        if not ind_des:
+            return r, E_INVALID_INPUT, "未指定电感器件位号 inductor"
+        if _find_comp(board, ind_des) is None:
+            return r, E_MISSING_ANCHOR, f"找不到电感器件：{ind_des}"
+        _, ind_nets = _comp_net_set(board, ind_des)
+
+    # 电容位号预检：剔除板模型中不存在的位号并提示，不拖垮其余候选
+    raw_caps = r.get(cap_key) or []
+    if not isinstance(raw_caps, list) or not raw_caps:
+        return r, E_INVALID_INPUT, "电容位号列表为空"
+    caps: List[str] = []
+    cap_net_sets: List[List[str]] = []
+    for des in raw_caps:
+        comp, nets = _comp_net_set(board, str(des))
+        if comp is None:
+            notes.append(f"跳过无此器件的电容位号：{des}")
+            continue
+        shared = set(nets) & set(ic_nets)
+        if kind == "output":
+            shared |= set(nets) & set(ind_nets)
+        if not shared:
+            notes.append(f"跳过与芯片/电感无网络交集的电容位号：{des}")
+            continue
+        caps.append(str(des))
+        cap_net_sets.append(nets)
+    if not caps:
+        return r, E_MISSING_ANCHOR, "回路电容位号均未在板模型中找到"
+    r[cap_key] = caps
+
+    # gnd_net：名称匹配 / 共有网络反查，显式覆盖优先
+    gnd = r.get("gnd_net")
+    if not gnd:
+        gnd = _infer_gnd(ic_nets, cap_net_sets)
+        if not gnd:
+            return r, E_INVALID_INPUT, (
+                "gnd_net 反查失败：芯片与电容共有地网络无法唯一确定，请显式指定 gnd_net")
+        r["gnd_net"] = gnd
+
+    if kind == "input":
+        vin = r.get("vin_net")
+        if not vin:
+            common = set(ic_nets)
+            for s in cap_net_sets:
+                common &= set(s)
+            common.discard(gnd)
+            if len(common) != 1:
+                return r, E_INVALID_INPUT, (
+                    f"vin_net 反查失败：{ic_des} 与电容共有网络无法唯一确定"
+                    f"（候选 {sorted(common)}），请显式指定 vin_net")
+            r["vin_net"] = next(iter(common))
+        sw = r.get("sw_net")
+        if not sw:
+            rest = [n for n in ic_nets if n not in (r["vin_net"], gnd)]
+            if len(rest) != 1:
+                return r, E_INVALID_INPUT, (
+                    f"sw_net 反查失败：{ic_des} 芯片网络无法唯一确定"
+                    f"（候选 {rest}），请显式指定 sw_net")
+            r["sw_net"] = rest[0]
+    else:
+        sw = r.get("sw_net")
+        if not sw:
+            common = set(ic_nets) & set(ind_nets)
+            if len(common) != 1:
+                return r, E_INVALID_INPUT, (
+                    f"sw_net 反查失败：{ic_des} 与电感 {ind_des} 共有网络无法唯一确定"
+                    f"（候选 {sorted(common)}），请显式指定 sw_net")
+            r["sw_net"] = next(iter(common))
+        vout = r.get("vout_net")
+        if not vout:
+            ind_rest = [n for n in ind_nets if n != r["sw_net"]]
+            common = set(ind_rest)
+            for s in cap_net_sets:
+                common &= set(s)
+            if len(common) != 1:
+                return r, E_INVALID_INPUT, (
+                    f"vout_net 反查失败：电感 {ind_des} 与输出电容共有网络无法唯一确定"
+                    f"（候选 {sorted(common)}），请显式指定 vout_net")
+            r["vout_net"] = next(iter(common))
+
+    note = "；".join(notes) if notes else None
+    return r, None, note
+
+
 def _polygon_area(outer: List[Tuple[float, float]]) -> Tuple[Optional[float], Optional[str]]:
     """坐标串围合面积；多边形不合法（自交/退化）返回 (None, E_SELF_INTERSECT)。"""
     try:
@@ -696,6 +848,8 @@ def analyze(board: Dict[str, Any], roles: Dict[str, Any],
         thickness_mm = roles.get("board_thickness_mm")
         if thickness_mm is None:
             thickness_mm = board.get("board_thickness_mm", DEFAULT_THICKNESS_MM)
+    if thickness_mm is None:
+        thickness_mm = DEFAULT_THICKNESS_MM
     result: Dict[str, Any] = {
         "ok": False,
         "loop_path_mm": None,
@@ -711,11 +865,18 @@ def analyze(board: Dict[str, Any], roles: Dict[str, Any],
     }
 
     kind = _detect_kind(roles)
+    roles, nerr, nnote = _normalize_roles(board, roles, kind)
+    if nerr:
+        result["error"] = nerr
+        result["note"] = nnote or "输入契约不合法"
+        return result
     err = _validate_input(board, roles, kind)
     if err:
         result["error"] = err
         result["note"] = "输入契约不合法" if err == E_INVALID_INPUT else "坐标含非有限值"
         return result
+    if nnote:
+        result["note"] = nnote
 
     spec = _build_input_spec(roles) if kind == "input" else _build_output_spec(roles)
 
