@@ -50,21 +50,55 @@
 ```bash
 pip install -e .
 
-# 跑 G1 热回路度量：输入归一化板模型 JSON，输出结果 JSON
-dcdc-check run --in cases.json --out results.json
+# 一个工程落一个自包含目录：metrics.json / metrics.csv / manifest.json + 主回路 SVG
+dcdc-check export --in examples/ref_board.json --out out/
 
-# 复现仓库自带两块真实板案例（参考板 / 优化版，各含输入 + 输出回路）
+# 只出结果 JSON（stdout 同时打印一份）
 dcdc-check run --in examples/ref_board.json --out results_ref.json
-dcdc-check run --in examples/opt_board.json --out results_opt.json
 
-# 一 case 一图：每条结果落一个 SVG 到目录（case = 板 / 回路类型 / 主电容），默认模式
+# 从已有结果补图：一 case 一图（case = 板 / 回路类型 / 主电容），默认模式
 dcdc-check svg --in results_ref.json --out cases/
 
-# 兼容：多板并排/堆叠到单个 SVG（horizontal 横向并排，vertical 纵向堆叠）
-dcdc-check svg --in results_opt.json --out loop.svg --layout vertical
+# 兼容：多板并排 / 堆叠到单个 SVG（horizontal 横向并排，vertical 纵向堆叠）
+dcdc-check svg --in results_ref.json --out loop.svg --layout vertical
 ```
 
+`run` 与 `export` 的分工：`run` 只吐结果 JSON；`export` 额外按工程落 `metrics.json`（逐量数值）、`metrics.csv`（行表，含候选行）、`manifest.json`（行 ↔ 图关联 + 口径版本）与主回路 SVG（候选不出图）。`export` 重跑同一目录时，上一套产物归档到 `<YYYYMMDDHHMMSS>/` 子目录，不覆盖丢失。
+
 退出码：全部条目成功 0；含 error 条目 1。stdout 只输出 JSON（svg 命令除外）。
+
+### `--in` 指向什么
+
+`--in` 是一个 JSON 文件，文件结构有两种：
+
+| 文件结构 | 顶层 | 说明 |
+| --- | --- | --- |
+| 单板文件 | `id` + `board` + `roles` | `roles` 是 `{input: {...}, output: {...}}` 时按回路展开成两条，`id` 追加 `-input` / `-output`；`roles` 直接写扁平角色字段时原样一条 |
+| 多 case 文件 | `cases: [{id, board, roles}, ...]` | 逐条展开，单条同样支持 `input` / `output` 双子字典 |
+
+`case.board` 本身有三种取值：
+
+| 取法 | 写法 |
+| --- | --- |
+| 内嵌板模型 | 直接写归一化 board dict（`examples/` 就是这种） |
+| 板模型文件路径 | 写路径字符串，相对路径以 `--in` 文件的**所在目录**为基准 |
+| 文件引用对象 | `{"file": "...", "source": "board"}`，同一路径在一次运行内只加载一次 |
+
+文件里若带 EDA dump 包装（顶层有 `value` 字段，或 `source` 写 `dump`），会直接报错——公开仓不含平台适配层，dump 得先经私有适配器转成归一化 board。
+
+**想让一块板落成一个目录，在 case 里给 `project` 字段。** 不给时 `project` 回退为 `id`，单板文件那种展开就会裂成两个工程目录：
+
+```bash
+# 不带 project → 两个工程目录，各一套产物
+dcdc-check export --in examples/ref_board.json --out out/
+#   out/REF-BOARD-input/    metrics.json  metrics.csv  manifest.json  U1_input_C1.svg
+#   out/REF-BOARD-output/   metrics.json  metrics.csv  manifest.json  U1_output_C7.svg
+
+# 带 project: "REF-BOARD" → 一个工程目录，输入输出两张图同处
+dcdc-check export --in ref_with_project.json --out out/
+#   out/REF-BOARD/          metrics.json  metrics.csv  manifest.json
+#                           U1_input_C1.svg  U1_output_C7.svg
+```
 
 ### 输入契约
 
@@ -73,10 +107,11 @@ dcdc-check svg --in results_opt.json --out loop.svg --layout vertical
 | 字段 | 说明 |
 | --- | --- |
 | `id` | 案例标识 |
+| `project` | 工程名，决定 `export` 的输出目录；缺省回退为 `id` |
 | `board` | 归一化板模型：`components / pads / lines / vias / pours`，坐标 mm |
 | `roles` | 角色清单，按字段自动探测回路类型 |
 
-`examples/` 下的单板文件是另一种结构：一份 `board` 配 `roles: {input, output}` 两套角色，`run` 命令会按回路展开成两条结果（`id` 追加 `-input` / `-output`）。
+`examples/` 下的单板文件是另一种结构：一份 `board` 配 `roles: {input, output}` 两套角色，`run` / `export` 都按回路展开成两条结果（`id` 追加 `-input` / `-output`；`project` 缺省时目录名随之分裂，见上节）。
 
 输入规格：`ic / input_caps / sw_net / vin_net / gnd_net`；输出规格：`ic / inductor / out_caps / sw_net / vout_net / gnd_net`。`expect` 字段在入口剥离，不参与计算。
 
@@ -129,8 +164,8 @@ python tools/gen_expected.py
 | --- | --- | --- | --- | --- | --- | --- |
 | 参考板 | 输入 | C1 10uF | 8.625213 | 7.459353 | 4.836248 | 0 |
 | 参考板 | 输出 | C7 22uF | 18.924581 | 13.634161 | 15.327753 | 2 |
-| 优化版 | 输入 | C1 10uF | 7.115706 | 5.952386 | 4.408640 | 0 |
-| 优化版 | 输出 | C6 22uF | 12.018268 | 9.930388 | 13.338867 | 0 |
+| 优化版 | 输入 | C1 10uF | 7.030249 | 5.864389 | 4.003992 | 0 |
+| 优化版 | 输出 | C6 22uF | 5.377903 | 3.284943 | 13.045180 | 0 |
 
 口径备注：
 
