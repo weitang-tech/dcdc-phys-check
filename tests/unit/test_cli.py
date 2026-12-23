@@ -253,6 +253,7 @@ class TestCliProjectEntry(unittest.TestCase):
         out = next(c for c in cases if c["roles"]["kind"] == "output")
         self.assertEqual(inp["roles"]["ic"], "U1")
         self.assertEqual(inp["roles"]["input_caps"], ["C1", "C2"])
+        self.assertEqual(inp["roles"]["inductor"], "L1")
         self.assertEqual(out["roles"]["inductor"], "L1")
         self.assertEqual(out["roles"]["out_caps"], ["C6", "C7"])
         for c in cases:
@@ -263,6 +264,7 @@ class TestCliProjectEntry(unittest.TestCase):
         roles = cli._roles_from_group(group)
         self.assertEqual(roles["input"]["ic"], "U1")
         self.assertEqual(roles["input"]["input_caps"], ["C1"])
+        self.assertEqual(roles["input"]["inductor"], "L1")
         self.assertEqual(roles["output"]["inductor"], "L1")
         self.assertEqual(roles["output"]["out_caps"], ["C6"])
         # 缺 IC 不出组

@@ -89,6 +89,8 @@ def _roles_from_group(group: dict) -> dict:
     roles["input"] = {"kind": "input", "ic": group["ic"],
                       "input_caps": list(group.get("input_caps") or [])}
     if group.get("inductor"):
+        # 电感同时作为输入回路 sw_net 关系法反查参照（IC ∩ 电感）
+        roles["input"]["inductor"] = group["inductor"]
         roles["output"] = {"kind": "output", "ic": group["ic"],
                            "inductor": group["inductor"],
                            "out_caps": list(group.get("output_caps") or [])}
