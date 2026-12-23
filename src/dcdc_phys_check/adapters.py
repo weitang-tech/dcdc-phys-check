@@ -26,7 +26,7 @@ class BackendNotAvailableError(RuntimeError):
 
 
 def register_project_loader(name: str, loader: ProjectLoader) -> None:
-    """注册一个工程加载后端。``name`` 为后端标识（如 ``"lceda"``）。"""
+    """注册一个工程加载后端。``name`` 为后端标识（如 ``"local"``）。"""
     if not callable(loader):
         raise TypeError("工程后端必须是 callable：load(project) -> board dict")
     _PROJECT_LOADERS[name] = loader
