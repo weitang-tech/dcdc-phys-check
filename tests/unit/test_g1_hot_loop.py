@@ -361,13 +361,15 @@ class TestG1HotLoop(unittest.TestCase):
 
     def test_A2_net_rename_lookup_survives_dead_net_name_breaks(self) -> None:
         # A2：SW 改名 SW_X，位号级反查仍跑通；写死旧网络名 SW 的旧 roles 断裂。
-        board = _r1_board()
-        for pad in board["components"][0]["pads"]:
-            if pad["net"] == "SW":
-                pad["net"] = "SW_X"
-        des = g1_hot_loop.analyze(board, {"ic": "U1", "input_caps": ["C1"]})
+        # SW 脚归属输出/电感侧，按输出板验证。
+        board = _output_board()
+        for comp in board["components"]:
+            for pad in comp["pads"]:
+                if pad["net"] == "SW":
+                    pad["net"] = "SW_X"
+        des = g1_hot_loop.analyze(board, {"ic": "U1", "inductor": "L1", "out_caps": ["C1"]})
         self.assertTrue(des["ok"], des.get("note"))
-        dead = g1_hot_loop.analyze(board, ROLES)
+        dead = g1_hot_loop.analyze(board, ROLES_OUT)
         self.assertFalse(dead["ok"])
         self.assertEqual(dead["error"], "missing_anchor")
 

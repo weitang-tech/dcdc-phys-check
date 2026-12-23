@@ -14,7 +14,6 @@ from typing import Any, Dict, List, Tuple
 # 锚点角色 → 颜色
 ROLE_COLOR = {
     "ic_vin": "#d93025",
-    "ic_sw": "#5f6368",
     "ic_gnd": "#1a73e8",
     "cap_neg": "#1a73e8",
     "cap_pos": "#d93025",
@@ -23,9 +22,8 @@ ROLE_COLOR = {
 # 回路类型 → 图内标签
 KIND_LABEL = {"input": "输入回路", "output": "输出回路"}
 
-# 闭合边（锚点顺序：ic_vin → ic_sw → ic_gnd → cap_neg → cap_pos → ic_vin）
+# 闭合边（锚点顺序：ic_vin → ic_gnd → cap_neg → cap_pos → ic_vin）
 EDGE_STYLE = [
-    ("ic_bridge", "#3c4043", "IC 桥"),
     ("ic_bridge", "#3c4043", "IC 桥"),
     ("copper_gnd", "#1a73e8", "GND 铜段"),
     ("cap_bridge", "#188038", "电容桥"),
@@ -348,8 +346,8 @@ def _render_panel(result: Dict[str, Any], x_offset: int, y_offset: int, scale: f
         bridge_role, bridge_field = "ind_sw", "ind_bridge_mm"
     else:
         edge_style = EDGE_STYLE
-        seg_field = {2: "gnd_mm", 3: "cap_bridge_mm", 4: "vin_mm"}
-        bridge_role, bridge_field = "ic_sw", "ic_bridge_mm"
+        seg_field = {1: "gnd_mm", 2: "cap_bridge_mm", 3: "vin_mm"}
+        bridge_role, bridge_field = "ic_vin", "ic_bridge_mm"
 
     # 待放置标签：收集几何 → 边界回视 → 碰撞避让 → 统一渲染
     boxes: List[Dict[str, Any]] = []
@@ -373,7 +371,7 @@ def _render_panel(result: Dict[str, Any], x_offset: int, y_offset: int, scale: f
                 "size": 11, "color": color, "weight": None, "priority": 1,
             })
 
-    # 桥总值标在桥首锚点上方（输入 IC-SW / 输出电感-SW）
+    # 桥总值标在桥首锚点上方（输入 IC-VIN / 输出电感-SW）
     sw = next((a for a in anchors if a.get("role") == bridge_role), None)
     if sw:
         sx, sy = tx(float(sw["x"]), float(sw["y"]))

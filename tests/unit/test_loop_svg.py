@@ -11,10 +11,26 @@ if str(_SRC) not in sys.path:
 from dcdc_phys_check.report import loop_svg
 
 
-def _ok_result(rid: str = "R1") -> dict:
+def _ok_result(rid: str = "R1", kind: str = "input") -> dict:
+    if kind == "output":
+        anchors = [
+            {"designator": "L1", "pin": "1", "net": "SW", "role": "ind_sw", "x": 2.5, "y": 0.0},
+            {"designator": "L1", "pin": "2", "net": "VOUT", "role": "ind_vout", "x": 5.0, "y": 0.0},
+            {"designator": "C6", "pin": "2", "net": "VOUT", "role": "cap_pos", "x": 5.0, "y": 10.0},
+            {"designator": "C6", "pin": "1", "net": "GND", "role": "cap_neg", "x": 0.0, "y": 10.0},
+            {"designator": "U1", "pin": "4", "net": "GND", "role": "ic_gnd", "x": 0.0, "y": 0.0},
+        ]
+    else:
+        anchors = [
+            {"designator": "U1", "pin": "2", "net": "VIN", "role": "ic_vin", "x": 0.0, "y": 0.0},
+            {"designator": "U1", "pin": "4", "net": "GND", "role": "ic_gnd", "x": 5.0, "y": 0.0},
+            {"designator": "C1", "pin": "1", "net": "GND", "role": "cap_neg", "x": 5.0, "y": 10.0},
+            {"designator": "C1", "pin": "2", "net": "VIN", "role": "cap_pos", "x": 0.0, "y": 10.0},
+        ]
     return {
         "ok": True,
         "id": rid,
+        "kind": kind,
         "loop_path_mm": 30.0,
         "loop_area_mm2": 50.0,
         "loop_via_count": 0,
@@ -24,13 +40,7 @@ def _ok_result(rid: str = "R1") -> dict:
         "copper_mm": 7.77,
         "ic_bridge_mm": 1.3,
         "cap_bridge_mm": 2.0,
-        "loop_anchors": [
-            {"designator": "U1", "pin": "2", "net": "VIN", "role": "ic_vin", "x": 0.0, "y": 0.0},
-            {"designator": "U1", "pin": "3", "net": "SW", "role": "ic_sw", "x": 2.5, "y": 0.0},
-            {"designator": "U1", "pin": "4", "net": "GND", "role": "ic_gnd", "x": 5.0, "y": 0.0},
-            {"designator": "C1", "pin": "1", "net": "GND", "role": "cap_neg", "x": 5.0, "y": 10.0},
-            {"designator": "C1", "pin": "2", "net": "VIN", "role": "cap_pos", "x": 0.0, "y": 10.0},
-        ],
+        "loop_anchors": anchors,
         "candidates": [],
         "note": None,
         "error": None,
@@ -78,8 +88,7 @@ class TestLoopSvg(unittest.TestCase):
         self.assertIn("&lt;b&gt;", svg)
 
     def test_kind_label_and_blocked_tag(self):
-        r = _ok_result("OPT")
-        r["kind"] = "output"
+        r = _ok_result("OPT", "output")
         r["cap"] = "C6"
         r["blocked_bodies"] = [{"edge": 3, "blocker": "L1"}]
         svg = loop_svg.render_loop(r)
@@ -90,16 +99,16 @@ class TestLoopSvg(unittest.TestCase):
     def test_auto_net_suppressed(self):
         r = _ok_result("R2")
         for a in r["loop_anchors"]:
-            if a["role"] == "ic_sw":
+            if a["role"] == "ic_gnd":
                 a["net"] = "$1N14"
         svg = loop_svg.render_loop(r)
         self.assertNotIn("$1N14", svg)
-        self.assertIn("U1.3", svg)
+        self.assertIn("U1.4", svg)
 
     def test_labels_within_panel(self):
         r = _ok_result("R3")
         # 极端贴右锚点：标签必须回视翻到左侧，不得越出右界
-        r["loop_anchors"][2] = {"designator": "U1", "pin": "4", "net": "GND",
+        r["loop_anchors"][1] = {"designator": "U1", "pin": "4", "net": "GND",
                                 "role": "ic_gnd", "x": 9.0, "y": 0.0}
         svg = loop_svg.render_loop(r)
         self.assertNotIn("360,", svg)
@@ -131,8 +140,7 @@ class TestLoopSvg(unittest.TestCase):
             self.assertEqual(len(paths[i]), 2)
 
     def test_render_routed_polyline(self):
-        r = _ok_result("OPT")
-        r["kind"] = "output"
+        r = _ok_result("OPT", "output")
         r["cap"] = "C6"
         r["blocked_bodies"] = [{"edge": 3, "blocker": "L1"}]
         anchors = r["loop_anchors"]

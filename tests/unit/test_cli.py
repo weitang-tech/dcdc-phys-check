@@ -14,6 +14,21 @@ from dcdc_phys_check import cli, adapters
 
 
 def _good_result(rid: str, kind: str = "input", cap: str = "C1") -> dict:
+    if kind == "output":
+        anchors = [
+            {"designator": "L1", "pin": "1", "net": "SW", "role": "ind_sw", "x": 2.5, "y": 0.0},
+            {"designator": "L1", "pin": "2", "net": "VOUT", "role": "ind_vout", "x": 5.0, "y": 0.0},
+            {"designator": cap, "pin": "2", "net": "VOUT", "role": "cap_pos", "x": 5.0, "y": 10.0},
+            {"designator": cap, "pin": "1", "net": "GND", "role": "cap_neg", "x": 0.0, "y": 10.0},
+            {"designator": "U1", "pin": "4", "net": "GND", "role": "ic_gnd", "x": 0.0, "y": 0.0},
+        ]
+    else:
+        anchors = [
+            {"designator": "U1", "pin": "2", "net": "VIN", "role": "ic_vin", "x": 0.0, "y": 0.0},
+            {"designator": "U1", "pin": "4", "net": "GND", "role": "ic_gnd", "x": 5.0, "y": 0.0},
+            {"designator": cap, "pin": "1", "net": "GND", "role": "cap_neg", "x": 5.0, "y": 10.0},
+            {"designator": cap, "pin": "2", "net": "VIN", "role": "cap_pos", "x": 0.0, "y": 10.0},
+        ]
     return {
         "ok": True,
         "id": rid,
@@ -25,13 +40,7 @@ def _good_result(rid: str, kind: str = "input", cap: str = "C1") -> dict:
         "loop_area_mm2": 4.41,
         "loop_via_count": 0,
         "blocked_bodies": [],
-        "loop_anchors": [
-            {"designator": "U1", "pin": "2", "net": "VIN", "role": "ic_vin", "x": 0.0, "y": 0.0},
-            {"designator": "U1", "pin": "3", "net": "SW", "role": "ic_sw", "x": 2.5, "y": 0.0},
-            {"designator": "U1", "pin": "4", "net": "GND", "role": "ic_gnd", "x": 5.0, "y": 0.0},
-            {"designator": "C1", "pin": "1", "net": "GND", "role": "cap_neg", "x": 5.0, "y": 10.0},
-            {"designator": "C1", "pin": "2", "net": "VIN", "role": "cap_pos", "x": 0.0, "y": 10.0},
-        ],
+        "loop_anchors": anchors,
         "candidates": [],
     }
 

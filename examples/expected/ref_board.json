@@ -1,61 +1,90 @@
 {
   "id": "REF-BOARD",
   "input": {
-    "basis": "uncalibrated",
-    "blocked_bodies": [],
-    "board_thickness_mm": 1.6,
+    "ok": true,
+    "loop_path_mm": 8.988433,
+    "loop_area_mm2": 4.836248,
+    "loop_via_count": 0,
+    "loop_anchors": [
+      {
+        "designator": "U1",
+        "pin": "2",
+        "net": "VIN",
+        "role": "ic_vin",
+        "x": 7.69874,
+        "y": 9.159281
+      },
+      {
+        "designator": "U1",
+        "pin": "4",
+        "net": "GND",
+        "role": "ic_gnd",
+        "x": 8.99922,
+        "y": 9.159281
+      },
+      {
+        "designator": "C1",
+        "pin": "1",
+        "net": "GND",
+        "role": "cap_neg",
+        "x": 5.86486,
+        "y": 4.544101
+      },
+      {
+        "designator": "C1",
+        "pin": "2",
+        "net": "VIN",
+        "role": "cap_pos",
+        "x": 5.86486,
+        "y": 6.545621
+      }
+    ],
     "candidates": [
       {
+        "cap": "C2",
+        "cap_value": "10uF",
+        "loop_path_mm": 13.459691,
+        "loop_area_mm2": 7.123986,
+        "loop_via_count": 0,
+        "via_vdrop_mm": 0.0,
+        "copper_mm": 11.930611,
         "anchors": [
           {
             "designator": "U1",
-            "net": "VIN",
             "pin": "2",
+            "net": "VIN",
             "role": "ic_vin",
             "x": 7.69874,
             "y": 9.159281
           },
           {
             "designator": "U1",
-            "net": "$1N14",
-            "pin": "3",
-            "role": "ic_sw",
-            "x": 8.34898,
-            "y": 9.159281
-          },
-          {
-            "designator": "U1",
-            "net": "GND",
             "pin": "4",
+            "net": "GND",
             "role": "ic_gnd",
             "x": 8.99922,
             "y": 9.159281
           },
           {
             "designator": "C2",
-            "net": "GND",
             "pin": "1",
+            "net": "GND",
             "role": "cap_neg",
             "x": 3.57886,
             "y": 4.544101
           },
           {
             "designator": "C2",
-            "net": "VIN",
             "pin": "2",
+            "net": "VIN",
             "role": "cap_pos",
             "x": 3.57886,
             "y": 6.545621
           }
         ],
-        "area_err": null,
         "area_polygon": [
           [
             7.69874,
-            9.159281
-          ],
-          [
-            8.34898,
             9.159281
           ],
           [
@@ -71,34 +100,10 @@
             6.545621
           ]
         ],
-        "blocked_bodies": [],
-        "bridges": [
-          {
-            "label": "ic",
-            "mm": 0.57404
-          },
-          {
-            "label": "cap",
-            "mm": 0.59182
-          }
-        ],
-        "cap": "C2",
-        "cap_value": "10uF",
-        "copper_mm": 11.930611,
         "edge_paths": [
           [
             [
               7.69874,
-              9.159281
-            ],
-            [
-              8.34898,
-              9.159281
-            ]
-          ],
-          [
-            [
-              8.34898,
               9.159281
             ],
             [
@@ -137,9 +142,6 @@
             ]
           ]
         ],
-        "loop_area_mm2": 7.123986,
-        "loop_path_mm": 13.096471,
-        "loop_via_count": 0,
         "segments": [
           {
             "label": "vin",
@@ -152,120 +154,30 @@
             "vias": 0
           }
         ],
-        "thickness_missing": false,
-        "via_vdrop_mm": 0.0
+        "bridges": [
+          {
+            "label": "ic",
+            "mm": 0.93726
+          },
+          {
+            "label": "cap",
+            "mm": 0.59182
+          }
+        ],
+        "area_err": null,
+        "blocked_bodies": [],
+        "thickness_missing": false
       }
     ],
-    "cap": "C1",
-    "cap_bridge_mm": 0.59182,
-    "cap_value": "10uF",
-    "copper_mm": 7.459353,
-    "edge_paths": [
-      [
-        [
-          7.69874,
-          9.159281
-        ],
-        [
-          8.34898,
-          9.159281
-        ]
-      ],
-      [
-        [
-          8.34898,
-          9.159281
-        ],
-        [
-          8.99922,
-          9.159281
-        ]
-      ],
-      [
-        [
-          8.99922,
-          9.159281
-        ],
-        [
-          5.86486,
-          4.544101
-        ]
-      ],
-      [
-        [
-          5.86486,
-          4.544101
-        ],
-        [
-          5.86486,
-          6.545621
-        ]
-      ],
-      [
-        [
-          5.86486,
-          6.545621
-        ],
-        [
-          7.69874,
-          9.159281
-        ]
-      ]
-    ],
+    "verdict": "INFO",
+    "basis": "uncalibrated",
+    "note": null,
     "error": null,
-    "gnd_mm": 5.231052,
-    "ic_bridge_mm": 0.57404,
-    "kind": "input",
-    "loop_anchors": [
-      {
-        "designator": "U1",
-        "net": "VIN",
-        "pin": "2",
-        "role": "ic_vin",
-        "x": 7.69874,
-        "y": 9.159281
-      },
-      {
-        "designator": "U1",
-        "net": "$1N14",
-        "pin": "3",
-        "role": "ic_sw",
-        "x": 8.34898,
-        "y": 9.159281
-      },
-      {
-        "designator": "U1",
-        "net": "GND",
-        "pin": "4",
-        "role": "ic_gnd",
-        "x": 8.99922,
-        "y": 9.159281
-      },
-      {
-        "designator": "C1",
-        "net": "GND",
-        "pin": "1",
-        "role": "cap_neg",
-        "x": 5.86486,
-        "y": 4.544101
-      },
-      {
-        "designator": "C1",
-        "net": "VIN",
-        "pin": "2",
-        "role": "cap_pos",
-        "x": 5.86486,
-        "y": 6.545621
-      }
-    ],
-    "loop_area_mm2": 4.836248,
+    "board_thickness_mm": 1.6,
+    "via_vdrop_mm": 0.0,
     "loop_area_polygon": [
       [
         7.69874,
-        9.159281
-      ],
-      [
-        8.34898,
         9.159281
       ],
       [
@@ -281,64 +193,157 @@
         6.545621
       ]
     ],
-    "loop_path_mm": 8.625213,
-    "loop_via_count": 0,
-    "note": null,
-    "ok": true,
+    "edge_paths": [
+      [
+        [
+          7.69874,
+          9.159281
+        ],
+        [
+          8.99922,
+          9.159281
+        ]
+      ],
+      [
+        [
+          8.99922,
+          9.159281
+        ],
+        [
+          5.86486,
+          4.544101
+        ]
+      ],
+      [
+        [
+          5.86486,
+          4.544101
+        ],
+        [
+          5.86486,
+          6.545621
+        ]
+      ],
+      [
+        [
+          5.86486,
+          6.545621
+        ],
+        [
+          7.69874,
+          9.159281
+        ]
+      ]
+    ],
+    "kind": "input",
+    "cap": "C1",
+    "cap_value": "10uF",
+    "copper_mm": 7.459353,
+    "blocked_bodies": [],
     "thickness_missing": false,
-    "verdict": "INFO",
-    "via_vdrop_mm": 0.0,
-    "vin_mm": 2.228301
+    "vin_mm": 2.228301,
+    "gnd_mm": 5.231052,
+    "ic_bridge_mm": 0.93726,
+    "cap_bridge_mm": 0.59182
   },
   "output": {
-    "basis": "uncalibrated",
-    "blocked_bodies": [],
-    "board_thickness_mm": 1.6,
+    "ok": true,
+    "loop_path_mm": 18.924581,
+    "loop_area_mm2": 15.327753,
+    "loop_via_count": 2,
+    "loop_anchors": [
+      {
+        "designator": "L1",
+        "pin": "2",
+        "net": "$1N14",
+        "role": "ind_sw",
+        "x": 10.94486,
+        "y": 6.919001
+      },
+      {
+        "designator": "L1",
+        "pin": "1",
+        "net": "VOUT",
+        "role": "ind_vout",
+        "x": 13.9446,
+        "y": 6.919001
+      },
+      {
+        "designator": "C7",
+        "pin": "2",
+        "net": "VOUT",
+        "role": "cap_pos",
+        "x": 16.02486,
+        "y": 7.973101
+      },
+      {
+        "designator": "C7",
+        "pin": "1",
+        "net": "GND",
+        "role": "cap_neg",
+        "x": 16.02486,
+        "y": 9.974621
+      },
+      {
+        "designator": "U1",
+        "pin": "4",
+        "net": "GND",
+        "role": "ic_gnd",
+        "x": 8.99922,
+        "y": 9.159281
+      }
+    ],
     "candidates": [
       {
+        "cap": "C6",
+        "cap_value": "22uF",
+        "loop_path_mm": 12.916815,
+        "loop_area_mm2": 18.02472,
+        "loop_via_count": 0,
+        "via_vdrop_mm": 0.0,
+        "copper_mm": 10.826395,
         "anchors": [
           {
             "designator": "L1",
-            "net": "$1N14",
             "pin": "2",
+            "net": "$1N14",
             "role": "ind_sw",
             "x": 10.94486,
             "y": 6.919001
           },
           {
             "designator": "L1",
-            "net": "VOUT",
             "pin": "1",
+            "net": "VOUT",
             "role": "ind_vout",
             "x": 13.9446,
             "y": 6.919001
           },
           {
             "designator": "C6",
-            "net": "VOUT",
             "pin": "2",
+            "net": "VOUT",
             "role": "cap_pos",
             "x": 16.02486,
             "y": 4.894621
           },
           {
             "designator": "C6",
-            "net": "GND",
             "pin": "1",
+            "net": "GND",
             "role": "cap_neg",
             "x": 16.02486,
             "y": 2.893101
           },
           {
             "designator": "U1",
-            "net": "GND",
             "pin": "4",
+            "net": "GND",
             "role": "ic_gnd",
             "x": 8.99922,
             "y": 9.159281
           }
         ],
-        "area_err": null,
         "area_polygon": [
           [
             10.94486,
@@ -365,25 +370,6 @@
             9.159281
           ]
         ],
-        "blocked_bodies": [
-          {
-            "blocker": "L1",
-            "edge": 3
-          }
-        ],
-        "bridges": [
-          {
-            "label": "ind",
-            "mm": 1.4986
-          },
-          {
-            "label": "cap",
-            "mm": 0.59182
-          }
-        ],
-        "cap": "C6",
-        "cap_value": "22uF",
-        "copper_mm": 10.826395,
         "edge_paths": [
           [
             [
@@ -440,9 +426,6 @@
             ]
           ]
         ],
-        "loop_area_mm2": 18.02472,
-        "loop_path_mm": 12.916815,
-        "loop_via_count": 0,
         "segments": [
           {
             "label": "vout",
@@ -455,14 +438,54 @@
             "vias": 0
           }
         ],
-        "thickness_missing": false,
-        "via_vdrop_mm": 0.0
+        "bridges": [
+          {
+            "label": "ind",
+            "mm": 1.4986
+          },
+          {
+            "label": "cap",
+            "mm": 0.59182
+          }
+        ],
+        "area_err": null,
+        "blocked_bodies": [
+          {
+            "edge": 3,
+            "blocker": "L1"
+          }
+        ],
+        "thickness_missing": false
       }
     ],
-    "cap": "C7",
-    "cap_bridge_mm": 0.59182,
-    "cap_value": "22uF",
-    "copper_mm": 13.634161,
+    "verdict": "INFO",
+    "basis": "uncalibrated",
+    "note": null,
+    "error": null,
+    "board_thickness_mm": 1.6,
+    "via_vdrop_mm": 3.2,
+    "loop_area_polygon": [
+      [
+        10.94486,
+        6.919001
+      ],
+      [
+        13.9446,
+        6.919001
+      ],
+      [
+        16.02486,
+        7.973101
+      ],
+      [
+        16.02486,
+        9.974621
+      ],
+      [
+        8.99922,
+        9.159281
+      ]
+    ],
     "edge_paths": [
       [
         [
@@ -515,82 +538,15 @@
         ]
       ]
     ],
-    "error": null,
+    "kind": "output",
+    "cap": "C7",
+    "cap_value": "22uF",
+    "copper_mm": 13.634161,
+    "blocked_bodies": [],
+    "thickness_missing": false,
+    "vout_mm": 0.734649,
     "gnd_mm": 12.899512,
     "ind_bridge_mm": 1.4986,
-    "kind": "output",
-    "loop_anchors": [
-      {
-        "designator": "L1",
-        "net": "$1N14",
-        "pin": "2",
-        "role": "ind_sw",
-        "x": 10.94486,
-        "y": 6.919001
-      },
-      {
-        "designator": "L1",
-        "net": "VOUT",
-        "pin": "1",
-        "role": "ind_vout",
-        "x": 13.9446,
-        "y": 6.919001
-      },
-      {
-        "designator": "C7",
-        "net": "VOUT",
-        "pin": "2",
-        "role": "cap_pos",
-        "x": 16.02486,
-        "y": 7.973101
-      },
-      {
-        "designator": "C7",
-        "net": "GND",
-        "pin": "1",
-        "role": "cap_neg",
-        "x": 16.02486,
-        "y": 9.974621
-      },
-      {
-        "designator": "U1",
-        "net": "GND",
-        "pin": "4",
-        "role": "ic_gnd",
-        "x": 8.99922,
-        "y": 9.159281
-      }
-    ],
-    "loop_area_mm2": 15.327753,
-    "loop_area_polygon": [
-      [
-        10.94486,
-        6.919001
-      ],
-      [
-        13.9446,
-        6.919001
-      ],
-      [
-        16.02486,
-        7.973101
-      ],
-      [
-        16.02486,
-        9.974621
-      ],
-      [
-        8.99922,
-        9.159281
-      ]
-    ],
-    "loop_path_mm": 18.924581,
-    "loop_via_count": 2,
-    "note": null,
-    "ok": true,
-    "thickness_missing": false,
-    "verdict": "INFO",
-    "via_vdrop_mm": 3.2,
-    "vout_mm": 0.734649
+    "cap_bridge_mm": 0.59182
   }
 }

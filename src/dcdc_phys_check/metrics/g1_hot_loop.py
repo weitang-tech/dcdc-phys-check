@@ -706,7 +706,8 @@ def _build_input_spec(roles: Dict[str, Any]) -> Dict[str, Any]:
     """输入热回路规格：IC + 输入电容。
 
     铜段：VIN 段（电容+ → IC-VIN）+ GND 段（IC-GND → 电容-）。
-    器件桥：IC 桥（VIN-SW-GND 两段距离之和）+ 电容桥（- ↔ +）。
+    器件桥：IC 桥（VIN ↔ GND 封装边沿间距）+ 电容桥（- ↔ +）。
+    输入回路不经 SW（开关/电感节点），包络仅 4 顶点。
     """
     return {
         "kind": "input",
@@ -715,7 +716,6 @@ def _build_input_spec(roles: Dict[str, Any]) -> Dict[str, Any]:
         "ind": None,
         "anchors": [
             {"ref": "ic", "net": roles["vin_net"], "role": "ic_vin"},
-            {"ref": "ic", "net": roles["sw_net"], "role": "ic_sw"},
             {"ref": "ic", "net": roles["gnd_net"], "role": "ic_gnd"},
             {"ref": "cap", "net": roles["gnd_net"], "role": "cap_neg"},
             {"ref": "cap", "net": roles["vin_net"], "role": "cap_pos"},
@@ -725,7 +725,7 @@ def _build_input_spec(roles: Dict[str, Any]) -> Dict[str, Any]:
             {"label": "gnd", "net": roles["gnd_net"], "a": "ic_gnd", "b": "cap_neg"},
         ],
         "bridges": [
-            {"label": "ic", "pairs": [["ic_vin", "ic_sw"], ["ic_sw", "ic_gnd"]]},
+            {"label": "ic", "pairs": [["ic_vin", "ic_gnd"]]},
             {"label": "cap", "pairs": [["cap_neg", "cap_pos"]]},
         ],
     }
