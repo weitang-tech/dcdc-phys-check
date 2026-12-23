@@ -18,11 +18,11 @@ METHOD_VERSION = "g1-1.0"
 METHOD_NOTE = (
     "面积走焊盘边沿 A 方案；板厚缺省 0.0，过孔垂直段按板厚×孔数计入回路长度；"
     "回路禁区由电感焊盘几何凸包计算，不依赖 bodyBBox；"
-    "分段为输入 vin/gnd、输出 vout/gnd，桥接为 ic/ind 桥 + cap 桥。"
+    "分段为输入 vin/gnd、输出 sw/vout/gnd，桥接为 ind 桥 + cap 桥；IC 两脚间只作闭合边，不量桥长。"
 )
 
-_SEG_LABELS = {"input": ("vin", "gnd"), "output": ("vout", "gnd")}
-_BRIDGE_LABELS = {"input": ("ic", "cap"), "output": ("ind", "cap")}
+_SEG_LABELS = {"input": ("vin", "gnd"), "output": ("sw", "vout", "gnd")}
+_BRIDGE_LABELS = {"input": ("cap",), "output": ("ind", "cap")}
 
 # CSV 标量列（segments/bridges 另行展开成列）。
 _CSV_FIELDS = [

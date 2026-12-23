@@ -2,7 +2,7 @@
   "id": "OPT-BOARD",
   "input": {
     "ok": true,
-    "loop_path_mm": 7.393469,
+    "loop_path_mm": 6.456209,
     "loop_area_mm2": 4.003992,
     "loop_via_count": 0,
     "loop_anchors": [
@@ -43,7 +43,7 @@
       {
         "cap": "C2",
         "cap_value": "10uF",
-        "loop_path_mm": 11.407783,
+        "loop_path_mm": 10.470523,
         "loop_area_mm2": 5.91044,
         "loop_via_count": 0,
         "via_vdrop_mm": 0.0,
@@ -156,10 +156,6 @@
         ],
         "bridges": [
           {
-            "label": "ic",
-            "mm": 0.93726
-          },
-          {
             "label": "cap",
             "mm": 0.59182
           }
@@ -243,15 +239,22 @@
     "thickness_missing": false,
     "vin_mm": 1.369062,
     "gnd_mm": 4.495327,
-    "ic_bridge_mm": 0.93726,
     "cap_bridge_mm": 0.59182
   },
   "output": {
     "ok": true,
-    "loop_path_mm": 5.377903,
-    "loop_area_mm2": 13.04518,
+    "loop_path_mm": 7.606799,
+    "loop_area_mm2": 13.266496,
     "loop_via_count": 0,
     "loop_anchors": [
+      {
+        "designator": "U1",
+        "pin": "3",
+        "net": "SW",
+        "role": "ic_sw",
+        "x": 8.34898,
+        "y": 9.159281
+      },
       {
         "designator": "L1",
         "pin": "2",
@@ -297,12 +300,20 @@
       {
         "cap": "C7",
         "cap_value": "22uF",
-        "loop_path_mm": 9.213271,
-        "loop_area_mm2": 18.014525,
+        "loop_path_mm": 11.442167,
+        "loop_area_mm2": 18.235841,
         "loop_via_count": 0,
         "via_vdrop_mm": 0.0,
-        "copper_mm": 7.120311,
+        "copper_mm": 9.349207,
         "anchors": [
+          {
+            "designator": "U1",
+            "pin": "3",
+            "net": "SW",
+            "role": "ic_sw",
+            "x": 8.34898,
+            "y": 9.159281
+          },
           {
             "designator": "L1",
             "pin": "2",
@@ -346,6 +357,10 @@
         ],
         "area_polygon": [
           [
+            8.34898,
+            9.159281
+          ],
+          [
             12.21486,
             9.840001
           ],
@@ -369,6 +384,16 @@
         "edge_paths": [
           [
             [
+              8.34898,
+              9.159281
+            ],
+            [
+              12.21486,
+              9.840001
+            ]
+          ],
+          [
+            [
               12.21486,
               9.840001
             ],
@@ -413,12 +438,17 @@
               9.159281
             ],
             [
-              12.21486,
-              9.840001
+              8.34898,
+              9.159281
             ]
           ]
         ],
         "segments": [
+          {
+            "label": "sw",
+            "mm": 2.228897,
+            "vias": 0
+          },
           {
             "label": "vout",
             "mm": 2.367846,
@@ -453,6 +483,10 @@
     "via_vdrop_mm": 0.0,
     "loop_area_polygon": [
       [
+        8.34898,
+        9.159281
+      ],
+      [
         12.21486,
         9.840001
       ],
@@ -476,6 +510,16 @@
     "edge_paths": [
       [
         [
+          8.34898,
+          9.159281
+        ],
+        [
+          12.21486,
+          9.840001
+        ]
+      ],
+      [
+        [
           12.21486,
           9.840001
         ],
@@ -520,17 +564,18 @@
           9.159281
         ],
         [
-          12.21486,
-          9.840001
+          8.34898,
+          9.159281
         ]
       ]
     ],
     "kind": "output",
     "cap": "C6",
     "cap_value": "22uF",
-    "copper_mm": 3.284943,
+    "copper_mm": 5.513839,
     "blocked_bodies": [],
     "thickness_missing": false,
+    "sw_mm": 2.228897,
     "vout_mm": 0.433191,
     "gnd_mm": 2.851751,
     "ind_bridge_mm": 1.50114,

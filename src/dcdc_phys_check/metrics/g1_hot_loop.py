@@ -706,8 +706,8 @@ def _build_input_spec(roles: Dict[str, Any]) -> Dict[str, Any]:
     """输入热回路规格：IC + 输入电容。
 
     铜段：VIN 段（电容+ → IC-VIN）+ GND 段（IC-GND → 电容-）。
-    器件桥：IC 桥（VIN ↔ GND 封装边沿间距）+ 电容桥（- ↔ +）。
-    输入回路不经 SW（开关/电感节点），包络仅 4 顶点。
+    器件桥：电容桥（- ↔ +）。IC 两脚间只作包络闭合边，芯片内部路径由封装
+    确定性决定，不度量桥长。输入回路不经 SW（开关/电感节点），包络仅 4 顶点。
     """
     return {
         "kind": "input",
@@ -725,7 +725,6 @@ def _build_input_spec(roles: Dict[str, Any]) -> Dict[str, Any]:
             {"label": "gnd", "net": roles["gnd_net"], "a": "ic_gnd", "b": "cap_neg"},
         ],
         "bridges": [
-            {"label": "ic", "pairs": [["ic_vin", "ic_gnd"]]},
             {"label": "cap", "pairs": [["cap_neg", "cap_pos"]]},
         ],
     }
@@ -734,8 +733,9 @@ def _build_input_spec(roles: Dict[str, Any]) -> Dict[str, Any]:
 def _build_output_spec(roles: Dict[str, Any]) -> Dict[str, Any]:
     """输出热回路规格：IC + 电感 + 输出电容。
 
-    铜段：VOUT 段（电感-OUT → 电容+）+ GND 段（IC-GND → 电容-）。
-    器件桥：电感桥（SW ↔ VOUT）+ 电容桥（- ↔ +）。
+    铜段：SW 段（IC-SW ↔ 电感-SW，量真实走线）+ VOUT 段（电感-OUT → 电容+）
+    + GND 段（IC-GND → 电容-）。器件桥：电感桥（SW ↔ VOUT）+ 电容桥（- ↔ +）。
+    IC 两脚（SW ↔ GND）间只作包络闭合边，不度量芯片内部桥长。
     """
     return {
         "kind": "output",
@@ -743,6 +743,7 @@ def _build_output_spec(roles: Dict[str, Any]) -> Dict[str, Any]:
         "caps": roles["out_caps"],
         "ind": roles["inductor"],
         "anchors": [
+            {"ref": "ic", "net": roles["sw_net"], "role": "ic_sw"},
             {"ref": "ind", "net": roles["sw_net"], "role": "ind_sw"},
             {"ref": "ind", "net": roles["vout_net"], "role": "ind_vout"},
             {"ref": "cap", "net": roles["vout_net"], "role": "cap_pos"},
@@ -750,6 +751,7 @@ def _build_output_spec(roles: Dict[str, Any]) -> Dict[str, Any]:
             {"ref": "ic", "net": roles["gnd_net"], "role": "ic_gnd"},
         ],
         "segments": [
+            {"label": "sw", "net": roles["sw_net"], "a": "ic_sw", "b": "ind_sw"},
             {"label": "vout", "net": roles["vout_net"], "a": "ind_vout", "b": "cap_pos"},
             {"label": "gnd", "net": roles["gnd_net"], "a": "ic_gnd", "b": "cap_neg"},
         ],
@@ -870,9 +872,9 @@ def _measure_candidate(board: Dict[str, Any], spec: Dict[str, Any],
     if spec["kind"] == "input":
         result["vin_mm"] = round(seg_len["vin"], 6)
         result["gnd_mm"] = round(seg_len["gnd"], 6)
-        result["ic_bridge_mm"] = round(bridge_len["ic"], 6)
         result["cap_bridge_mm"] = round(bridge_len["cap"], 6)
     else:
+        result["sw_mm"] = round(seg_len["sw"], 6)
         result["vout_mm"] = round(seg_len["vout"], 6)
         result["gnd_mm"] = round(seg_len["gnd"], 6)
         result["ind_bridge_mm"] = round(bridge_len["ind"], 6)
@@ -987,10 +989,10 @@ def analyze(board: Dict[str, Any], roles: Dict[str, Any],
         thickness_mm is not None and thickness_mm > 0)
     result["thickness_missing"] = thickness_missing
     if kind == "input":
-        for k in ("vin_mm", "gnd_mm", "ic_bridge_mm", "cap_bridge_mm"):
+        for k in ("vin_mm", "gnd_mm", "cap_bridge_mm"):
             result[k] = primary[k]
     else:
-        for k in ("vout_mm", "gnd_mm", "ind_bridge_mm", "cap_bridge_mm"):
+        for k in ("sw_mm", "vout_mm", "gnd_mm", "ind_bridge_mm", "cap_bridge_mm"):
             result[k] = primary[k]
     result["candidates"] = [
         {"cap": c["cap"], "cap_value": c["cap_value"], "loop_path_mm": c["loop_path_mm"],

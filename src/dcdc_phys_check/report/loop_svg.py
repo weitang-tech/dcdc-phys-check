@@ -15,6 +15,9 @@ from typing import Any, Dict, List, Tuple
 ROLE_COLOR = {
     "ic_vin": "#d93025",
     "ic_gnd": "#1a73e8",
+    "ic_sw": "#3c4043",
+    "ind_sw": "#3c4043",
+    "ind_vout": "#d93025",
     "cap_neg": "#1a73e8",
     "cap_pos": "#d93025",
 }
@@ -22,21 +25,23 @@ ROLE_COLOR = {
 # 回路类型 → 图内标签
 KIND_LABEL = {"input": "输入回路", "output": "输出回路"}
 
-# 闭合边（锚点顺序：ic_vin → ic_gnd → cap_neg → cap_pos → ic_vin）
+# 输入闭合边（锚点顺序：ic_vin → ic_gnd → cap_neg → cap_pos → ic_vin）
+# 末位 dash=True 为 IC 两脚间闭合几何边：虚线、不标长度、不量桥长。
 EDGE_STYLE = [
-    ("ic_bridge", "#3c4043", "IC 桥"),
-    ("copper_gnd", "#1a73e8", "GND 铜段"),
-    ("cap_bridge", "#188038", "电容桥"),
-    ("copper_vin", "#d93025", "VIN 铜段"),
+    ("closure", "#9aa0a6", "IC 闭合边", True),
+    ("copper_gnd", "#1a73e8", "GND 铜段", False),
+    ("cap_bridge", "#188038", "电容桥", False),
+    ("copper_vin", "#d93025", "VIN 铜段", False),
 ]
 
-# 输出闭合边（ind_sw → ind_vout → cap_pos → cap_neg → ic_gnd → ind_sw）
+# 输出闭合边（ic_sw → ind_sw → ind_vout → cap_pos → cap_neg → ic_gnd → ic_sw）
 OUTPUT_EDGE_STYLE = [
-    ("ind_bridge", "#3c4043", "电感桥"),
-    ("copper_vout", "#d93025", "VOUT 铜段"),
-    ("cap_bridge", "#188038", "电容桥"),
-    ("copper_gnd", "#1a73e8", "GND 铜段"),
-    ("return", "#5f6368", "回流闭合"),
+    ("copper_sw", "#3c4043", "SW 铜段", False),
+    ("ind_bridge", "#3c4043", "电感桥", False),
+    ("copper_vout", "#d93025", "VOUT 铜段", False),
+    ("cap_bridge", "#188038", "电容桥", False),
+    ("copper_gnd", "#1a73e8", "GND 铜段", False),
+    ("closure", "#9aa0a6", "IC 闭合边", True),
 ]
 
 PANEL_W = 360
@@ -342,24 +347,26 @@ def _render_panel(result: Dict[str, Any], x_offset: int, y_offset: int, scale: f
     kind = result.get("kind") or "input"
     if kind == "output":
         edge_style = OUTPUT_EDGE_STYLE
-        seg_field = {1: "vout_mm", 2: "cap_bridge_mm", 3: "gnd_mm"}
+        seg_field = {0: "sw_mm", 2: "vout_mm", 3: "cap_bridge_mm", 4: "gnd_mm"}
         bridge_role, bridge_field = "ind_sw", "ind_bridge_mm"
     else:
         edge_style = EDGE_STYLE
         seg_field = {1: "gnd_mm", 2: "cap_bridge_mm", 3: "vin_mm"}
-        bridge_role, bridge_field = "ic_vin", "ic_bridge_mm"
+        bridge_role, bridge_field = None, None
 
     # 待放置标签：收集几何 → 边界回视 → 碰撞避让 → 统一渲染
     boxes: List[Dict[str, Any]] = []
 
-    for i, (_, color, _) in enumerate(edge_style):
+    for i, (_, color, _, dash) in enumerate(edge_style):
         path = edge_paths[i]
+        dash_attr = ' stroke-dasharray="5,4"' if dash else ""
+        width = "2.0" if dash else "2.4"
         for (x1, y1), (x2, y2) in zip(path, path[1:]):
             p1 = tx(x1, y1)
             p2 = tx(x2, y2)
             parts.append(
                 f'<line x1="{p1[0]}" y1="{p1[1]}" x2="{p2[0]}" y2="{p2[1]}" '
-                f'stroke="{color}" stroke-width="2.4"/>'
+                f'stroke="{color}" stroke-width="{width}"{dash_attr}/>'
             )
         if i in seg_field:
             pa = tx(path[0][0], path[0][1])
@@ -371,8 +378,8 @@ def _render_panel(result: Dict[str, Any], x_offset: int, y_offset: int, scale: f
                 "size": 11, "color": color, "weight": None, "priority": 1,
             })
 
-    # 桥总值标在桥首锚点上方（输入 IC-VIN / 输出电感-SW）
-    sw = next((a for a in anchors if a.get("role") == bridge_role), None)
+    # 桥总值标在桥首锚点上方（输出电感-SW；输入无 IC/电感桥，不标）
+    sw = next((a for a in anchors if bridge_role and a.get("role") == bridge_role), None)
     if sw:
         sx, sy = tx(float(sw["x"]), float(sw["y"]))
         boxes.append({

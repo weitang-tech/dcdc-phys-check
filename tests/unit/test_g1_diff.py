@@ -25,7 +25,6 @@ def _result(kind="input", cap="C1", ok=True, loop=10.0, copper=8.0, area=5.0, vi
     }
     if kind == "input":
         r["vin_mm"] = vin
-        r["ic_bridge_mm"] = ic_br
     else:
         r["vout_mm"] = vout if vout is not None else vin
         r["ind_bridge_mm"] = ind_br if ind_br is not None else ic_br

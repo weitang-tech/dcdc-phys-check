@@ -37,7 +37,7 @@ def _result(kind="output", cap="C6", loop=12.0, area=13.3, blocked=None,
         "candidates": candidates or [],
     }
     if kind == "input":
-        r.update(vin_mm=3.0, gnd_mm=5.0, ic_bridge_mm=1.0, cap_bridge_mm=0.6)
+        r.update(vin_mm=3.0, gnd_mm=5.0, cap_bridge_mm=0.6)
     else:
         r.update(vout_mm=3.0, gnd_mm=5.0, ind_bridge_mm=1.0, cap_bridge_mm=0.6)
     return r
@@ -110,7 +110,7 @@ class TestExport(unittest.TestCase):
                 data = list(reader)
         self.assertIn("segment_vin_mm", cols)
         self.assertIn("segment_gnd_mm", cols)
-        self.assertIn("bridge_ic_mm", cols)
+        self.assertIn("bridge_cap_mm", cols)
         self.assertIn("via_vdrop_mm", cols)
         self.assertIn("thickness_missing", cols)
         self.assertEqual(len(data), 2)

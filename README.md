@@ -169,7 +169,7 @@ dcdc-check export --in ref_with_project.json --out out/
 
 ### 输出契约
 
-每条含 `ok`、`error` 与回路度量字段：`loop_path_mm`（含板厚垂直段）、`copper_mm`、`loop_area_mm2`、`loop_via_count`、`via_vdrop_mm`、`cap / cap_value`、`loop_anchors`、`loop_area_polygon`、`blocked_bodies`、`candidates[]`。分段铜距与器件桥接按回路类型给扁平字段：输入 `vin_mm / gnd_mm / ic_bridge_mm / cap_bridge_mm`；输出 `vout_mm / gnd_mm / ind_bridge_mm / cap_bridge_mm`。
+每条含 `ok`、`error` 与回路度量字段：`loop_path_mm`（含板厚垂直段）、`copper_mm`、`loop_area_mm2`、`loop_via_count`、`via_vdrop_mm`、`cap / cap_value`、`loop_anchors`、`loop_area_polygon`、`blocked_bodies`、`candidates[]`。分段铜距与器件桥接按回路类型给扁平字段：输入 `vin_mm / gnd_mm / cap_bridge_mm`；输出 `sw_mm / vout_mm / gnd_mm / ind_bridge_mm / cap_bridge_mm`。IC 两脚（VIN↔GND、SW↔GND）之间只作包络闭合边，芯片内部路径由封装确定性决定，不度量桥长。
 
 `candidates[]` 每条固化透传 `segments:[{label,mm,vias}]`（铜段分段距离）与 `bridges:[{label,mm}]`（器件桥接段），与顶层扁平字段一一对应；`blocked_bodies` 记录包络穿越的器件本体禁区（`{edge, blocker}`），面积字段在其存在时为"含绕本体"口径，不可脱离该字段单独引用。回路平衡恒等式：`loop_path_mm = copper_mm + Σ bridges.mm + via_vdrop_mm`。
 

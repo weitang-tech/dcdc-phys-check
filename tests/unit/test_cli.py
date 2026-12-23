@@ -16,6 +16,7 @@ from dcdc_phys_check import cli, adapters
 def _good_result(rid: str, kind: str = "input", cap: str = "C1") -> dict:
     if kind == "output":
         anchors = [
+            {"designator": "U1", "pin": "3", "net": "SW", "role": "ic_sw", "x": 1.0, "y": 2.0},
             {"designator": "L1", "pin": "1", "net": "SW", "role": "ind_sw", "x": 2.5, "y": 0.0},
             {"designator": "L1", "pin": "2", "net": "VOUT", "role": "ind_vout", "x": 5.0, "y": 0.0},
             {"designator": cap, "pin": "2", "net": "VOUT", "role": "cap_pos", "x": 5.0, "y": 10.0},

@@ -19,8 +19,8 @@ TOL = 1e-3  # mm，差值方向判定容差
 _PRIMARY_FIELDS = ("loop_path_mm", "copper_mm", "loop_area_mm2", "loop_via_count")
 
 # 段 / 桥 label 按回路类型取；gnd 段两种类型共用。
-_SEG_LABELS: Dict[str, tuple] = {"input": ("vin", "gnd"), "output": ("vout", "gnd")}
-_BRIDGE_LABELS: Dict[str, tuple] = {"input": ("ic", "cap"), "output": ("ind", "cap")}
+_SEG_LABELS: Dict[str, tuple] = {"input": ("vin", "gnd"), "output": ("sw", "vout", "gnd")}
+_BRIDGE_LABELS: Dict[str, tuple] = {"input": ("cap",), "output": ("ind", "cap")}
 
 # 方向语义：面积 → smaller/larger；孔数 → fewer/more；长度类 → shorter/longer。
 _COUNT_FIELDS = {"loop_via_count"}

@@ -12,7 +12,6 @@ _SRC = _ROOT / "src"
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
-
 from dcdc_phys_check.metrics import g1_hot_loop  # noqa: E402
 
 CASES = _ROOT / "tests" / "fixtures" / "cases.json"
@@ -93,6 +92,7 @@ def _output_board() -> dict:
                 {"number": "1", "net": "GND", "x": 3.5, "y": 3.5}]},
         ],
         "lines": [
+            {"net": "SW", "layer": "1", "width": 1.0, "x1": -0.2, "y1": 0.8, "x2": 0.0, "y2": 0.0},
             {"net": "VOUT", "layer": "1", "width": 1.0, "x1": 3.0, "y1": 0.0, "x2": 5.0, "y2": 1.5},
             {"net": "GND", "layer": "1", "width": 1.0, "x1": 0.5, "y1": 2.5, "x2": 3.5, "y2": 3.5},
         ],
@@ -124,7 +124,7 @@ class TestG1HotLoop(unittest.TestCase):
         res = g1_hot_loop.analyze(_r1_board(with_via=True), ROLES)
         self.assertTrue(res["ok"])
         self.assertEqual(res["loop_via_count"], 1)
-        self.assertAlmostEqual(res["loop_path_mm"], 30.0, delta=TOL)
+        self.assertAlmostEqual(res["loop_path_mm"], 25.0, delta=TOL)
 
     def test_thickness_missing_flag(self) -> None:
         # 有孔而板厚缺省 0：置缺失标记，垂直段不计。
@@ -135,7 +135,7 @@ class TestG1HotLoop(unittest.TestCase):
         res = g1_hot_loop.analyze(_r1_board(with_via=True), ROLES, thickness_mm=1.6)
         self.assertFalse(res["thickness_missing"])
         self.assertAlmostEqual(res["via_vdrop_mm"], 1.6, delta=TOL)
-        self.assertAlmostEqual(res["loop_path_mm"], 31.6, delta=TOL)
+        self.assertAlmostEqual(res["loop_path_mm"], 26.6, delta=TOL)
         # 无孔板不缺板厚。
         res0 = g1_hot_loop.analyze(_r1_board(with_via=False), ROLES)
         self.assertFalse(res0["thickness_missing"])
@@ -203,7 +203,7 @@ class TestG1HotLoop(unittest.TestCase):
         }
         res = g1_hot_loop.analyze(board, ROLES)
         self.assertTrue(res["ok"])
-        self.assertAlmostEqual(res["loop_path_mm"], 30.0, delta=TOL)
+        self.assertAlmostEqual(res["loop_path_mm"], 25.0, delta=TOL)
         self.assertAlmostEqual(res["loop_area_mm2"], 50.0, delta=TOL)
 
     def test_cross_island_uses_via_bridge(self) -> None:
@@ -282,8 +282,8 @@ class TestG1HotLoop(unittest.TestCase):
         from shapely.geometry import Polygon
         obstacle = [(1.0, -1.0), (1.0, 1.0), (4.0, 1.0), (4.0, -1.0)]
         anchors = [
-            {"x": 1.5, "y": 0.0, "designator": "L1"},   # ind_sw 禁区内
-            {"x": 3.5, "y": 0.0, "designator": "L1"},   # ind_vout 禁区内
+            {"x": 1.5, "y": 0.0, "designator": "L1"},
+            {"x": 3.5, "y": 0.0, "designator": "L1"},
             {"x": 6.0, "y": 1.0, "designator": "C1"},
             {"x": 6.0, "y": -2.0, "designator": "C1"},
             {"x": 0.0, "y": 2.0, "designator": "U1"},
@@ -298,19 +298,21 @@ class TestG1HotLoop(unittest.TestCase):
         res = g1_hot_loop.analyze(_output_board(), ROLES_OUT)
         self.assertTrue(res["ok"])
         self.assertEqual(res["kind"], "output")
+        self.assertAlmostEqual(res["sw_mm"], 0.824621, delta=TOL)
         self.assertAlmostEqual(res["vout_mm"], 2.5, delta=TOL)
         self.assertAlmostEqual(res["gnd_mm"], 3.162278, delta=TOL)
         self.assertAlmostEqual(res["ind_bridge_mm"], 3.0, delta=TOL)
         self.assertAlmostEqual(res["cap_bridge_mm"], 2.5, delta=TOL)
-        self.assertAlmostEqual(res["loop_path_mm"], 11.162278, delta=TOL)
-        self.assertAlmostEqual(res["loop_area_mm2"], 11.875, delta=TOL)
+        self.assertAlmostEqual(res["loop_path_mm"], 11.986899, delta=TOL)
+        self.assertAlmostEqual(res["loop_area_mm2"], 12.325, delta=TOL)
         self.assertEqual(res["loop_via_count"], 0)
 
     def test_candidate_segments_balanced(self) -> None:
         # candidates 透传 segments/bridges；分段+桥+过孔垂直段 == 回路总长（容差 1e-6）
         def _primary_balance(r):
-            seg = (r.get("vin_mm") or 0.0) + (r.get("vout_mm") or 0.0) + (r.get("gnd_mm") or 0.0)
-            br = ((r.get("ic_bridge_mm") or 0.0) + (r.get("ind_bridge_mm") or 0.0)
+            seg = ((r.get("vin_mm") or 0.0) + (r.get("vout_mm") or 0.0)
+                   + (r.get("gnd_mm") or 0.0) + (r.get("sw_mm") or 0.0))
+            br = ((r.get("ind_bridge_mm") or 0.0)
                   + (r.get("cap_bridge_mm") or 0.0))
             return seg + br + r["via_vdrop_mm"], r["loop_path_mm"]
 
@@ -334,14 +336,14 @@ class TestG1HotLoop(unittest.TestCase):
                 self.assertAlmostEqual(c_bal, cand["loop_path_mm"], delta=1e-4)
 
     # ---- 023 P0：位号级 roles 归一化与网络反查 ----
-    def _compare_fields(self, a: dict, b: dict, fields: list[str]) -> None:
+    def _compare_fields(self, a, b, fields):
         for k in fields:
             self.assertAlmostEqual(a[k], b[k], delta=TOL, msg=k)
 
     def test_A1_designator_roles_match_network_roles(self) -> None:
         # A1 硬门槛：位号级 roles（不填网络名）与网络级结果逐位一致。
         in_fields = ["loop_path_mm", "loop_area_mm2", "copper_mm", "loop_via_count",
-                     "vin_mm", "gnd_mm", "ic_bridge_mm", "cap_bridge_mm"]
+                     "vin_mm", "gnd_mm", "cap_bridge_mm"]
         net_in = g1_hot_loop.analyze(_r1_board(), ROLES)
         des_in = g1_hot_loop.analyze(_r1_board(), {"ic": "U1", "input_caps": ["C1"]})
         self.assertTrue(des_in["ok"])
@@ -352,7 +354,7 @@ class TestG1HotLoop(unittest.TestCase):
         self._compare_fields(net_in, des_caps, in_fields)
 
         out_fields = ["loop_path_mm", "loop_area_mm2", "copper_mm", "loop_via_count",
-                      "vout_mm", "gnd_mm", "ind_bridge_mm", "cap_bridge_mm"]
+                      "sw_mm", "vout_mm", "gnd_mm", "ind_bridge_mm", "cap_bridge_mm"]
         net_out = g1_hot_loop.analyze(_output_board(), ROLES_OUT)
         des_out = g1_hot_loop.analyze(_output_board(),
                                       {"ic": "U1", "inductor": "L1", "out_caps": ["C1"]})
@@ -367,6 +369,9 @@ class TestG1HotLoop(unittest.TestCase):
             for pad in comp["pads"]:
                 if pad["net"] == "SW":
                     pad["net"] = "SW_X"
+        for line in board["lines"]:
+            if line["net"] == "SW":
+                line["net"] = "SW_X"
         des = g1_hot_loop.analyze(board, {"ic": "U1", "inductor": "L1", "out_caps": ["C1"]})
         self.assertTrue(des["ok"], des.get("note"))
         dead = g1_hot_loop.analyze(board, ROLES_OUT)
