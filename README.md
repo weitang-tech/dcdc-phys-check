@@ -50,9 +50,10 @@
 ```bash
 pip install -e .
 
-# 主形态：工程 + 位号角色，落标准化出口目录（metrics.json/csv/manifest + 主回路 SVG）
+# 主形态：工程入口，落标准化出口目录（metrics.json/csv/manifest + 主回路 SVG）
 # <工程> 认 工程名 / uuid / 本地 dump 路径；工程名由已注册后端枚举解析
-dcdc-check export --project <工程名 | 工程 uuid | dump JSON 路径> --roles roles.json --out out/
+# 不给 --roles 时从板模型自动推断 IC / 电感 / 输入输出电容位号；给 --roles 则手工位号覆盖
+dcdc-check export --project <工程名 | 工程 uuid | dump JSON 路径> [--roles roles.json] --out out/
 
 # 底层兼容：case 文件（板模型内嵌或引用板模型文件），CI / 离线复现 / 第三方集成
 dcdc-check export --in cases.json --out out/
@@ -74,7 +75,7 @@ dcdc-check svg --in results_ref.json --out loop.svg --layout vertical
 | 入口 | 什么时候用 | 传什么 |
 | --- | --- | --- |
 | `--in cases.json` | 底层兼容入口：直接给板模型 / case 文件，供 CI、离线复现、第三方集成 | 一份 case JSON：内嵌归一化板模型，或引用板模型文件（结构见下节） |
-| `--project <工程> --roles roles.json` | 工程 + 位号角色的主形态：只说哪颗芯片 / 电容 / 电感，网络名不用填 | `<工程>` 认**工程名**（由已注册后端枚举解析，同名多命中命令行选序号）、**工程 uuid**（后端在客户端打开工程再 dump）、**dump JSON 路径**（离线 / 复现）；`roles.json` 只填位号与板厚 |
+| `--project <工程> [--roles roles.json]` | 工程入口主形态：缺省从板模型自动推断位号；给 `--roles` 则手工位号覆盖（调试回归口），网络名不用填 | `<工程>` 认**工程名**（由已注册后端枚举解析，同名多命中命令行选序号）、**工程 uuid**（后端在客户端打开工程再 dump）、**dump JSON 路径**（离线 / 复现）；`roles.json` 可选，只填位号 |
 
 **`--project` 传什么、不传什么（容易踩的点）：**
 
@@ -83,7 +84,7 @@ dcdc-check svg --in results_ref.json --out loop.svg --layout vertical
 - 公开仓默认**未注册任何 EDA 后端**。此时给 `--project` 报「未安装 EDA 适配后端」，退出码 2，不抛栈；具体后端在适配侧注册后接入。
 - `project` 字段决定 `export` 的输出目录名；不给时回退路径 stem → uuid 前 8 位 → case id。完整路径 / uuid 仍留在行表 `project` 字段供追溯。
 
-`roles.json` 顶层填工程名，input/output 只填位号；板厚由后端从板叠层（stackup）换算带出，roles 不填；网络名一个都不用填（由位号在板模型上反查；反查不唯一时才在 roles 里显式覆盖 `*_net`）：
+`--roles` 为可选覆盖口：不给时由推断层从板模型自动选出 IC / 电感 / 输入输出电容；给了 `roles.json` 则以手工位号为准（调试回归对照用）。`roles.json` 顶层填工程名，input/output 只填位号；板厚由后端从板叠层（stackup）换算带出，roles 不填；网络名一个都不用填（由位号在板模型上反查；反查不唯一时才在 roles 里显式覆盖 `*_net`）：
 
 ```json
 {
@@ -163,7 +164,7 @@ dcdc-check export --in ref_with_project.json --out out/
 
 `board`（`components / pads / lines / vias / pours`）是工具从 EDA 工程导出的**归一化中间态**，不需要人手造：一块板的铺铜轮廓就有上百个点。本仓只消费这份中间态；工程到板模型的读取适配层属于平台耦合部分，不在本仓（见文末注脚）。
 
-- 主入口是 `--project <工程> --roles roles.json` 工程 + 位号角色；`--in` case 文件保留为底层兼容入口（供 CI / 离线复现 / 第三方集成）。
+- 主入口是 `--project <工程>` 工程入口：缺省自动推断位号，`--roles` 可选作手工覆盖；`--in` case 文件保留为底层兼容入口（供 CI / 离线复现 / 第三方集成）。
 - 工程入口已可用：`<工程>` 认工程名（后端枚举解析，同名多命中命令行列候选、选序号）、工程 uuid、dump JSON 路径。本仓默认不内置 EDA 后端，需在适配侧注册后接入，未注册时给出可读报错。
 
 ### 输出契约
