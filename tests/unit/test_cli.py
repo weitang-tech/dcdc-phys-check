@@ -95,6 +95,29 @@ def _roles(caps) -> dict:
             "vin_net": "VIN", "gnd_net": "GND"}
 
 
+def _full_buck_board() -> dict:
+    """完整单路 buck：U1 + L1 + 输入/输出 bulk 电容（供自动推断装配校验）。"""
+    def pad(n, net, x, y):
+        return {"number": n, "net": net, "x": x, "y": y}
+    return {
+        "components": [
+            {"designator": "U1", "pads": [pad("2", "VIN", 0, 0), pad("3", "SW", 2.5, 0),
+                                          pad("4", "GND", 5, 0)]},
+            {"designator": "L1", "value": "10uH", "pads": [pad("1", "VOUT", 7.5, 0),
+                                                            pad("2", "SW", 2.5, 0)]},
+            {"designator": "C1", "value": "10uF", "pads": [pad("2", "VIN", 0, 10),
+                                                            pad("1", "GND", 5, 10)]},
+            {"designator": "C2", "value": "10uF", "pads": [pad("2", "VIN", 0, 12),
+                                                            pad("1", "GND", 5, 12)]},
+            {"designator": "C6", "value": "22uF", "pads": [pad("2", "VOUT", 7.5, 10),
+                                                            pad("1", "GND", 5, 10)]},
+            {"designator": "C7", "value": "22uF", "pads": [pad("2", "VOUT", 7.5, 12),
+                                                            pad("1", "GND", 5, 12)]},
+        ],
+        "lines": [], "vias": [], "pours": [],
+    }
+
+
 class TestCliBoardRef(unittest.TestCase):
     def _run(self, tmp: Path, cases: list) -> list:
         import tempfile
@@ -219,15 +242,36 @@ class TestCliProjectEntry(unittest.TestCase):
         with self.assertRaises(SystemExit):
             cli._load_source(args, _Parser())
 
-    def test_project_requires_roles(self):
-        # --project 缺 --roles → 参数错误。
-        class _Parser:
-            def error(self, msg):
-                raise SystemExit(2)
+    def test_project_without_roles_infers(self):
+        # --project 缺 --roles：由 role_infer 从板模型自动推断，装配 input/output 两条。
+        adapters.register_project_loader("t", lambda p: _full_buck_board())
+        cases, base = cli._cases_from_project("OPT3", "")
+        self.assertEqual(len(cases), 2)
+        kinds = [c["roles"]["kind"] for c in cases]
+        self.assertEqual(kinds, ["input", "output"])
+        inp = next(c for c in cases if c["roles"]["kind"] == "input")
+        out = next(c for c in cases if c["roles"]["kind"] == "output")
+        self.assertEqual(inp["roles"]["ic"], "U1")
+        self.assertEqual(inp["roles"]["input_caps"], ["C1", "C2"])
+        self.assertEqual(out["roles"]["inductor"], "L1")
+        self.assertEqual(out["roles"]["out_caps"], ["C6", "C7"])
+        for c in cases:
+            self.assertNotIn("board_thickness_mm", c["roles"])
 
-        args = argparse.Namespace(in_path="", project="OPT", roles_path="")
-        with self.assertRaises(SystemExit):
-            cli._load_source(args, _Parser())
+    def test_roles_from_group_assembles_contract(self):
+        group = {"ic": "U1", "inductor": "L1", "input_caps": ["C1"], "output_caps": ["C6"]}
+        roles = cli._roles_from_group(group)
+        self.assertEqual(roles["input"]["ic"], "U1")
+        self.assertEqual(roles["input"]["input_caps"], ["C1"])
+        self.assertEqual(roles["output"]["inductor"], "L1")
+        self.assertEqual(roles["output"]["out_caps"], ["C6"])
+        # 缺 IC 不出组
+        self.assertEqual(cli._roles_from_group({"ic": None}), {})
+        # 缺电感只出输入组
+        roles2 = cli._roles_from_group(
+            {"ic": "U1", "inductor": None, "input_caps": ["C1"], "output_caps": []})
+        self.assertIn("input", roles2)
+        self.assertNotIn("output", roles2)
 
     def test_project_display_name_fallback(self):
         # 目录名回退：roles.project → 路径 stem → uuid 前 8 位；完整标识保留进 project。

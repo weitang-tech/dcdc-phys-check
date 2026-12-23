@@ -16,6 +16,7 @@ from dcdc_phys_check.metrics import g1_hot_loop  # noqa: E402
 from dcdc_phys_check.metrics import export as export_mod  # noqa: E402
 from dcdc_phys_check.report import loop_svg, board_svg  # noqa: E402
 from dcdc_phys_check import adapters  # noqa: E402
+from dcdc_phys_check.extract import role_infer  # noqa: E402
 
 
 def _strip_expect(cases: list) -> list:
@@ -77,16 +78,47 @@ def _project_display_name(project: str, roles_data: dict) -> str:
     return str(project)[:8]
 
 
-def _cases_from_project(project: str, roles_path: str) -> tuple:
-    """``--project`` 入口：工程经注册后端转 board，配合 roles.json 装配 cases。
+def _roles_from_group(group: dict) -> dict:
+    """把 role_infer 推断分组装配为 metrics 契约的 input/output 位号 roles。
 
-    返回 (平铺 cases, 基准目录)；工程后端缺失 / 返回非法时抛适配层错误。
-    完整路径 / uuid 保留进 ``project`` 供日志与 manifest；目录名走 ``project_name``。
+    网络名不写死，交由 metrics 现有反查链路兜底；缺 IC 则不出组，缺电感则只出输入组。
+    """
+    roles: dict = {}
+    if not group.get("ic"):
+        return roles
+    roles["input"] = {"kind": "input", "ic": group["ic"],
+                      "input_caps": list(group.get("input_caps") or [])}
+    if group.get("inductor"):
+        roles["output"] = {"kind": "output", "ic": group["ic"],
+                           "inductor": group["inductor"],
+                           "out_caps": list(group.get("output_caps") or [])}
+    return roles
+
+
+def _cases_from_project(project: str, roles_path: str) -> tuple:
+    """``--project`` 入口：工程经注册后端转 board，装配 cases。
+
+    给了 ``--roles`` 读手工位号 roles（调试覆盖口）；未给则由 ``role_infer`` 从
+    板模型自动推断。返回 (平铺 cases, 基准目录)；工程后端缺失 / 返回非法时抛适配层错误。
     """
     board = adapters.load_project(project)
-    data = json.loads(Path(roles_path).read_text(encoding="utf-8"))
-    roles = {k: v for k, v in (("input", data.get("input")),
-                                ("output", data.get("output"))) if v}
+
+    data: dict = {}
+    if roles_path:
+        data = json.loads(Path(roles_path).read_text(encoding="utf-8"))
+        roles = {k: v for k, v in (("input", data.get("input")),
+                                    ("output", data.get("output"))) if v}
+    else:
+        infer = role_infer.infer_roles(board)
+        group = infer["groups"][0]
+        if group["confidence"] == "missing":
+            raise ValueError("角色自动推断未覆盖必需角色：" + ", ".join(group["missing"]))
+        for warn in infer["warnings"]:
+            sys.stderr.write(f"[role_infer] {warn}\n")
+        if group["confidence"] == "warn":
+            sys.stderr.write("[role_infer] 弱证据候选，置信度 WARN，建议人工复核\n")
+        roles = _roles_from_group(group)
+
     display = _project_display_name(project, data)
     case = {
         "project": project or data.get("project"),
@@ -96,7 +128,8 @@ def _cases_from_project(project: str, roles_path: str) -> tuple:
         "roles": roles,
     }
     # 板厚由后端从板叠层（stackup）换算带出，roles 不再填板厚
-    return _expand_case(case), Path(roles_path).resolve().parent
+    base_dir = Path(roles_path).resolve().parent if roles_path else Path(".")
+    return _expand_case(case), base_dir
 
 
 def _load_board_file(path, base_dir, source=None, cache=None):
@@ -239,8 +272,6 @@ def _load_source(args, parser):
     if args.in_path and args.project:
         parser.error("--in 与 --project 互斥，只能给一个")
     if args.project:
-        if not args.roles_path:
-            parser.error("--project 需配合 --roles roles.json")
         return _cases_from_project(args.project, args.roles_path)
     if args.in_path:
         return _cases_from_file(args.in_path)
