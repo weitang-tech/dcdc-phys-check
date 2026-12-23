@@ -196,8 +196,8 @@ def render_board_loop(board: Dict[str, Any], result: Dict[str, Any],
             parts.append(f'<polygon points="{pts}" fill="{_net_color(pad.get("net"))}" '
                          f'fill-opacity="0.22" stroke="{_net_color(pad.get("net"))}" stroke-width="0.9"/>')
 
-    # 电感禁区凸包（输出回路）
-    obstacle = _ind_polygon(board, inductor)
+    # 电感禁区凸包仅属于输出回路（ind 参与包络）；输入回路 ind=None，不绘制。
+    obstacle = _ind_polygon(board, inductor) if kind == "output" else []
     if obstacle:
         opt = " ".join(f"{px},{py}" for px, py in (tx(x, y) for x, y in obstacle))
         parts.append(f'<polygon points="{opt}" fill="#f1f3f4" fill-opacity="0.7" '

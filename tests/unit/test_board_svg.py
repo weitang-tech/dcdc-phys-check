@@ -85,11 +85,18 @@ class TestBoardSvg(unittest.TestCase):
 
     def test_blocked_tag_not_drawn_obstacle_kept(self):
         res = _result()
+        res["kind"] = "output"
         res["blocked_bodies"] = [{"blocker": "L1"}]
         svg = board_svg.render_board_loop(_board(), res, inductor="L1")
-        # 绕本体状态不上图；电感禁区凸包（虚线框）仍保留
+        # 绕本体状态不上图；输出回路电感禁区凸包（虚线框）仍保留
         self.assertNotIn("绕 L1", svg)
         self.assertIn("stroke-dasharray=\"6,4\"", svg)
+
+    def test_input_loop_does_not_draw_inductor_obstacle(self):
+        # 输入回路 ind=None，即使 roles 带 inductor 也不画电感禁区凸包。
+        res = _result()
+        svg = board_svg.render_board_loop(_board(), res, inductor="L1")
+        self.assertNotIn("stroke-dasharray=\"6,4\"", svg)
 
 
 if __name__ == "__main__":
