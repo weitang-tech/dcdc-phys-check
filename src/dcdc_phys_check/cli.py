@@ -97,6 +97,56 @@ def _roles_from_group(group: dict) -> dict:
     return roles
 
 
+def _manual_role_digits(roles: dict) -> dict:
+    """从手工嵌套 roles 提取统一位号结构（兼容旧键 caps）。"""
+    inp = roles.get("input") or {}
+    out = roles.get("output") or {}
+    return {
+        "ic": inp.get("ic") or out.get("ic"),
+        "inductor": out.get("inductor"),
+        "input_caps": list(inp.get("input_caps") or inp.get("caps") or []),
+        "output_caps": list(out.get("out_caps") or out.get("caps") or []),
+    }
+
+
+def _cap_diff(manual: list, inferred: list) -> dict:
+    ms, is_ = set(manual), set(inferred)
+    return {"manual": list(manual), "inferred": list(inferred),
+            "only_manual": sorted(ms - is_), "only_inferred": sorted(is_ - ms),
+            "same": ms == is_}
+
+
+def _diff_roles(manual: dict, group: dict) -> dict:
+    """手工位号 vs 推断分组比对；无差异项也保留，供报告留痕。"""
+    return {
+        "ic": {"manual": manual.get("ic"), "inferred": group.get("ic"),
+               "same": manual.get("ic") == group.get("ic")},
+        "inductor": {"manual": manual.get("inductor"), "inferred": group.get("inductor"),
+                    "same": manual.get("inductor") == group.get("inductor")},
+        "input_caps": _cap_diff(manual.get("input_caps", []), group.get("input_caps", [])),
+        "output_caps": _cap_diff(manual.get("output_caps", []), group.get("output_caps", [])),
+    }
+
+
+def _has_override_diff(diff: dict) -> bool:
+    if not diff["ic"]["same"] or not diff["inductor"]["same"]:
+        return True
+    return not diff["input_caps"]["same"] or not diff["output_caps"]["same"]
+
+
+def _format_override_diff(diff: dict) -> list:
+    lines: list = []
+    if not diff["ic"]["same"]:
+        lines.append(f"ic 手工={diff['ic']['manual']} 推断={diff['ic']['inferred']}")
+    if not diff["inductor"]["same"]:
+        lines.append(f"inductor 手工={diff['inductor']['manual']} 推断={diff['inductor']['inferred']}")
+    for key, label in (("input_caps", "输入电容"), ("output_caps", "输出电容")):
+        d = diff[key]
+        if not d["same"]:
+            lines.append(f"{label} 仅手工={d['only_manual']} 仅推断={d['only_inferred']}")
+    return lines
+
+
 def _cases_from_project(project: str, roles_path: str) -> tuple:
     """``--project`` 入口：工程经注册后端转 board，装配 cases。
 
@@ -105,14 +155,32 @@ def _cases_from_project(project: str, roles_path: str) -> tuple:
     """
     board = adapters.load_project(project)
 
+    # 推断先行：手工口用它做覆盖比对与留痕；推断口用它装配 roles。
+    infer = role_infer.infer_roles(board)
+    group = infer["groups"][0]
+    infer_meta = {
+        "confidence": group["confidence"],
+        "ic": group["ic"],
+        "inductor": group["inductor"],
+        "input_caps": list(group.get("input_caps") or []),
+        "output_caps": list(group.get("output_caps") or []),
+    }
+
     data: dict = {}
     if roles_path:
         data = json.loads(Path(roles_path).read_text(encoding="utf-8"))
         roles = {k: v for k, v in (("input", data.get("input")),
                                     ("output", data.get("output"))) if v}
+        # 手工位号覆盖自动推断；差异在 stderr 与 case.role_infer 留痕。
+        diff = _diff_roles(_manual_role_digits(roles), group)
+        infer_meta["override_diff"] = diff
+        if _has_override_diff(diff):
+            sys.stderr.write("[role_infer] 手工角色覆盖自动推断，差异：\n")
+            for line in _format_override_diff(diff):
+                sys.stderr.write(f"  - {line}\n")
+        else:
+            sys.stderr.write("[role_infer] 手工角色与自动推断一致\n")
     else:
-        infer = role_infer.infer_roles(board)
-        group = infer["groups"][0]
         if group["confidence"] == "missing":
             raise ValueError("角色自动推断未覆盖必需角色：" + ", ".join(group["missing"]))
         for warn in infer["warnings"]:
@@ -128,6 +196,7 @@ def _cases_from_project(project: str, roles_path: str) -> tuple:
         "id": display,
         "board": board,
         "roles": roles,
+        "role_infer": infer_meta,
     }
     # 板厚由后端从板叠层（stackup）换算带出，roles 不再填板厚
     base_dir = Path(roles_path).resolve().parent if roles_path else Path(".")

@@ -258,6 +258,46 @@ class TestCliProjectEntry(unittest.TestCase):
         self.assertEqual(out["roles"]["out_caps"], ["C6", "C7"])
         for c in cases:
             self.assertNotIn("board_thickness_mm", c["roles"])
+        # 推断口带推断摘要，但无手工覆盖差异
+        self.assertIn("role_infer", cases[0])
+        self.assertNotIn("override_diff", cases[0]["role_infer"])
+
+    def test_manual_override_diff_recorded(self):
+        # 手工覆盖推断：差异进 case.role_infer.override_diff，标 only_manual / only_inferred。
+        import tempfile
+        tmp = Path(tempfile.mkdtemp())
+        adapters.register_project_loader("t", lambda p: _full_buck_board())
+        roles_data = {"input": {"ic": "U1", "input_caps": ["C1", "C9"]},
+                      "output": {"ic": "U1", "inductor": "L1", "out_caps": ["C6"]}}
+        rp = tmp / "roles.json"
+        rp.write_text(json.dumps(roles_data), encoding="utf-8")
+        cases, _ = cli._cases_from_project("OPT3", str(rp))
+        diff = cases[0]["role_infer"]["override_diff"]
+        self.assertTrue(diff["ic"]["same"])
+        self.assertTrue(diff["inductor"]["same"])
+        self.assertFalse(diff["input_caps"]["same"])
+        self.assertEqual(diff["input_caps"]["only_manual"], ["C9"])
+        self.assertEqual(diff["input_caps"]["only_inferred"], ["C2"])
+        self.assertFalse(diff["output_caps"]["same"])
+        self.assertEqual(diff["output_caps"]["only_inferred"], ["C7"])
+
+    def test_manual_roles_match_infer(self):
+        # 手工与推断一致：override_diff 各项 same，无单向差异。
+        import tempfile
+        tmp = Path(tempfile.mkdtemp())
+        adapters.register_project_loader("t", lambda p: _full_buck_board())
+        roles_data = {"input": {"ic": "U1", "input_caps": ["C1", "C2"]},
+                      "output": {"ic": "U1", "inductor": "L1", "out_caps": ["C6", "C7"]}}
+        rp = tmp / "roles.json"
+        rp.write_text(json.dumps(roles_data), encoding="utf-8")
+        cases, _ = cli._cases_from_project("OPT3", str(rp))
+        diff = cases[0]["role_infer"]["override_diff"]
+        self.assertTrue(diff["ic"]["same"])
+        self.assertTrue(diff["inductor"]["same"])
+        self.assertTrue(diff["input_caps"]["same"])
+        self.assertTrue(diff["output_caps"]["same"])
+        self.assertEqual(diff["input_caps"]["only_manual"], [])
+        self.assertEqual(diff["output_caps"]["only_inferred"], [])
 
     def test_roles_from_group_assembles_contract(self):
         group = {"ic": "U1", "inductor": "L1", "input_caps": ["C1"], "output_caps": ["C6"]}
