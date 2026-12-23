@@ -56,6 +56,40 @@ def all_finite(points: Sequence[Point2]) -> bool:
     return all(math.isfinite(x) and math.isfinite(y) for x, y in points)
 
 
+def _perp_distance(p: Point2, a: Point2, b: Point2) -> float:
+    """点 p 到直线 ab 的垂直距离（mm）；a=b 时退回点距。"""
+    if a == b:
+        return math.hypot(p[0] - a[0], p[1] - a[1])
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    return abs(dy * p[0] - dx * p[1] + b[0] * a[1] - b[1] * a[0]) / math.hypot(dx, dy)
+
+
+def clean_ring(points: Sequence[Point2], tol: float = 0.02) -> List[Point2]:
+    """闭合环点串保守清理（mm）：去重复首尾点，合并压在邻边上的共线点。
+
+    只剔除偏离邻边不超过 tol 的冗余点，不拉直凹口 / 斜角，轮廓外形与面积
+    保持不变；圆弧仍以弦点呈现。仅用于展示层轮廓清理，度量用几何不经过本函数。
+    """
+    pts = [(float(x), float(y)) for x, y in points]
+    if len(pts) >= 2 and pts[0] == pts[-1]:
+        pts = pts[:-1]
+    if len(pts) < 3:
+        return pts
+    changed = True
+    while changed and len(pts) > 3:
+        changed = False
+        out: List[Point2] = []
+        n = len(pts)
+        for i, p in enumerate(pts):
+            prev, nxt = pts[(i - 1) % n], pts[(i + 1) % n]
+            if _perp_distance(p, prev, nxt) <= tol:
+                changed = True
+                continue
+            out.append(p)
+        pts = out
+    return pts
+
+
 def rect_outline(cx: float, cy: float, w_mm: float, h_mm: float,
                  deg: float = 0.0) -> List[Point2]:
     """按中心 + 旋转角展开矩形四角（mm）。w/h 为未旋转的宽高。"""

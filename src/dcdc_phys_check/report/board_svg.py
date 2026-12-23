@@ -12,11 +12,16 @@ from __future__ import annotations
 import html
 from typing import Any, Dict, List, Optional, Tuple
 
+from dcdc_phys_check.geom import primitives
+
 from shapely.geometry import MultiPoint
 from shapely.errors import GEOSException
 
 NET_COLOR = {"GND": "#1a73e8", "VOUT": "#d93025", "VIN": "#d93025", "$1N14": "#5f6368"}
 DEFAULT_NET = "#9aa0a6"
+
+# 铺铜轮廓展示层共线点清理容差（mm）：只合并压在邻边上的冗余点，不拉直凹口 / 斜角。
+POUR_CLEAN_TOL_MM = 0.02
 
 # 锚点闭合边顺序 → 边线颜色（与度量锚点顺序一致）
 EDGE_COLORS = {
@@ -165,10 +170,10 @@ def render_board_loop(board: Dict[str, Any], result: Dict[str, Any],
         col = _net_color(p.get("net"))
         poly = p.get("polygon") or {}
         holes = "".join(
-            f'<polygon points="{" ".join(f"{px},{py}" for px, py in (tx(x, y) for x, y in ring))}" '
+            f'<polygon points="{" ".join(f"{px},{py}" for px, py in (tx(x, y) for x, y in primitives.clean_ring(ring, POUR_CLEAN_TOL_MM)))}" '
             f'fill="#fff" stroke="none"/>'
             for ring in poly.get("holes", []))
-        outer = poly.get("outer") or []
+        outer = primitives.clean_ring(poly.get("outer") or [], POUR_CLEAN_TOL_MM)
         if outer:
             pts = " ".join(f"{px},{py}" for px, py in (tx(x, y) for x, y in outer))
             parts.append(f'<polygon points="{pts}" fill="{col}" fill-opacity="0.10" '

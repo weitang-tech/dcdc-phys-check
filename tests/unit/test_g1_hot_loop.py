@@ -150,6 +150,21 @@ class TestG1HotLoop(unittest.TestCase):
         self.assertIsNone(area)
         self.assertEqual(err, "self_intersecting")
 
+    def _rect(self, cx: float, cy: float, w: float, h: float) -> list:
+        return [(cx - w / 2, cy - h / 2), (cx + w / 2, cy - h / 2),
+                (cx + w / 2, cy + h / 2), (cx - w / 2, cy + h / 2)]
+
+    def test_pad_by_net_prefers_perimeter_over_internal_pad(self) -> None:
+        # 同网 GND：外围小引脚 + 内部大散热盘；锚点应取外围脚，不取中心盘。
+        comp = {"pads": [
+            {"number": "9", "net": "GND", "x": 21.7, "y": 16.7,
+             "outline": self._rect(21.7, 16.7, 3.1, 2.3)},
+            {"number": "5", "net": "GND", "x": 19.8, "y": 14.0,
+             "outline": self._rect(19.8, 14.0, 0.63, 1.86)},
+        ]}
+        pad = g1_hot_loop._pad_by_net(comp, "GND")
+        self.assertEqual(pad["number"], "5")
+
     def test_invalid_coordinate(self) -> None:
         board = _r1_board()
         board["components"][0]["pads"][0]["x"] = float("nan")

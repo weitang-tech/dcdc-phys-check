@@ -305,11 +305,40 @@ def _find_comp(board: Dict[str, Any], des: str) -> Optional[Dict[str, Any]]:
     return None
 
 
+def _pad_outline_area(pad: Dict[str, Any]) -> float:
+    """焊盘 outline 围合面积（mm²）；轮廓缺失返回 0。"""
+    ol = pad.get("outline") or []
+    if len(ol) < 3:
+        return 0.0
+    s = 0.0
+    for i in range(len(ol)):
+        x1, y1 = ol[i]
+        x2, y2 = ol[(i + 1) % len(ol)]
+        s += x1 * y2 - x2 * y1
+    return abs(s) * 0.5
+
+
+# 内部大散热盘面积相对外围引脚焊盘中位面积的比值阈值：超过即判为内部盘，
+# 不作为包络外轮廓锚点。实测中心盘 7.13 mm² / 外围脚 0.91 mm²，比值约 7.8。
+INTERNAL_PAD_AREA_RATIO = 2.5
+
+
 def _pad_by_net(comp: Dict[str, Any], net: str) -> Optional[Dict[str, Any]]:
-    for pad in comp.get("pads") or []:
-        if pad.get("net") == net:
-            return pad
-    return None
+    """按网络取锚点焊盘。
+
+    同网多脚时排除器件内部大散热盘（面积显著大于外围引脚焊盘），优先取外围脚；
+    避免中心盘落在本体内部，拉到回路电容的对角线横穿本体、围成自交多边形。
+    """
+    pads = [p for p in (comp.get("pads") or []) if p.get("net") == net]
+    if not pads:
+        return None
+    if len(pads) == 1:
+        return pads[0]
+    areas = [_pad_outline_area(p) for p in pads]
+    base = min(a for a in areas if a > 0) if any(a > 0 for a in areas) else 0.0
+    threshold = base * INTERNAL_PAD_AREA_RATIO
+    perimeter = [p for p, a in zip(pads, areas) if a <= threshold]
+    return perimeter[0] if perimeter else pads[0]
 
 
 # 地网络名（名称匹配优先，反查 gnd_net 用）
