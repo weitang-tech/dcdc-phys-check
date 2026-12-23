@@ -39,7 +39,7 @@
 明确划界，避免被当成它做不到的事来评价：
 
 - **不做瞬态计算**：开关损耗、纹波、环路相位裕度、负载阶跃 Droop、容差分析，一概不做。
-- **不读器件手册**：不解析参数表、不建器件模型、不算热耗散。DCDC 段只靠网络命名约定与拓扑连通性识别。
+- **不读器件手册**：不解析参数表、不建器件模型、不算热耗散。器件关系由人按位号声明，网络在板模型上反查，不做角色自动识别。
 - **不重做 DRC**：线宽线距的规则检查归 EDA 自己的 DRC。G5 只回答"实际几何与载流所需能力的差距"。
 - **不做场求解**：EMI 频谱、S 参数、IR-Drop 不在范围内。
 
@@ -50,11 +50,15 @@
 ```bash
 pip install -e .
 
-# 一个工程落一个自包含目录：metrics.json / metrics.csv / manifest.json + 主回路 SVG
-dcdc-check export --in examples/ref_board.json --out out/
+# 主形态：工程 + 位号角色，落标准化出口目录（metrics.json/csv/manifest + 主回路 SVG）
+# <工程> 认 工程名 / uuid / 本地 dump 路径；工程名由已注册后端枚举解析
+dcdc-check export --project <工程名 | 工程 uuid | dump JSON 路径> --roles roles.json --out out/
+
+# 底层兼容：case 文件（板模型内嵌或引用板模型文件），CI / 离线复现 / 第三方集成
+dcdc-check export --in cases.json --out out/
 
 # 只出结果 JSON（stdout 同时打印一份）
-dcdc-check run --in examples/ref_board.json --out results_ref.json
+dcdc-check run --in cases.json --out results_ref.json
 
 # 从已有结果补图：一 case 一图（case = 板 / 回路类型 / 主电容），默认模式
 dcdc-check svg --in results_ref.json --out cases/
@@ -65,11 +69,35 @@ dcdc-check svg --in results_ref.json --out loop.svg --layout vertical
 
 `run` 与 `export` 的分工：`run` 只吐结果 JSON；`export` 额外按工程落 `metrics.json`（逐量数值）、`metrics.csv`（行表，含候选行）、`manifest.json`（行 ↔ 图关联 + 口径版本）与主回路 SVG（候选不出图）。`export` 重跑同一目录时，上一套产物归档到 `<YYYYMMDDHHMMSS>/` 子目录，不覆盖丢失。
 
-退出码：全部条目成功 0；含 error 条目 1。stdout 只输出 JSON（svg 命令除外）。
+### 两个入口（`--in` 与 `--project` 互斥）
 
-### `--in` 指向什么
+| 入口 | 什么时候用 | 传什么 |
+| --- | --- | --- |
+| `--in cases.json` | 底层兼容入口：直接给板模型 / case 文件，供 CI、离线复现、第三方集成 | 一份 case JSON：内嵌归一化板模型，或引用板模型文件（结构见下节） |
+| `--project <工程> --roles roles.json` | 工程 + 位号角色的主形态：只说哪颗芯片 / 电容 / 电感，网络名不用填 | `<工程>` 认**工程名**（由已注册后端枚举解析，同名多命中命令行选序号）、**工程 uuid**（后端在客户端打开工程再 dump）、**dump JSON 路径**（离线 / 复现）；`roles.json` 只填位号与板厚 |
 
-`--in` 是一个 JSON 文件，文件结构有两种：
+**`--project` 传什么、不传什么（容易踩的点）：**
+
+- 支持：工程名（由已注册后端枚举解析，同名多命中命令行列候选选序号）；工程 uuid（后端在已登录客户端打开工程、全量只读 dump）；dump JSON 文件路径（探针导出的转储，离线可跑）。
+- 不支持：直接传 `.eprj3` 工程文件。工程包解析属适配侧后端，公开仓不内置；误传工程文件会按 JSON 解析失败退出。
+- 公开仓默认**未注册任何 EDA 后端**。此时给 `--project` 报「未安装 EDA 适配后端」，退出码 2，不抛栈；具体后端在适配侧注册后接入。
+- `project` 字段决定 `export` 的输出目录名；不给时回退路径 stem → uuid 前 8 位 → case id。完整路径 / uuid 仍留在行表 `project` 字段供追溯。
+
+`roles.json` 顶层填工程名，input/output 只填位号；板厚由后端从板叠层（stackup）换算带出，roles 不填；网络名一个都不用填（由位号在板模型上反查；反查不唯一时才在 roles 里显式覆盖 `*_net`）：
+
+```json
+{
+  "project": "OPT-BOARD",
+  "input":  {"ic": "U1", "inductor": "L1", "caps": ["C1", "C2"]},
+  "output": {"ic": "U1", "inductor": "L1", "caps": ["C6", "C7"]}
+}
+```
+
+退出码：全部条目成功 0；含 error 条目 1；未注册后端 / 参数互斥等入口错误 2。stdout 只输出 JSON（svg 命令除外）。
+
+### `--in` 指向什么（底层兼容入口）
+
+`--in` 是一个 case JSON 文件，文件结构有两种：
 
 | 文件结构 | 顶层 | 说明 |
 | --- | --- | --- |
@@ -108,12 +136,35 @@ dcdc-check export --in ref_with_project.json --out out/
 | --- | --- |
 | `id` | 案例标识 |
 | `project` | 工程名，决定 `export` 的输出目录；缺省回退为 `id` |
-| `board` | 归一化板模型：`components / pads / lines / vias / pours`，坐标 mm |
-| `roles` | 角色清单，按字段自动探测回路类型 |
+| `board` | 归一化板模型：`components / pads / lines / vias / pours`，坐标 mm（工具从工程导出的中间态，见下节） |
+| `roles` | 位号级角色清单；回路类型靠显式 `kind` 或旧键（`input_caps` / `out_caps` / `*_net`）判定，位号级的 `caps` 两侧同名、不带方向，平铺 case 必须给 `kind` |
 
 `examples/` 下的单板文件是另一种结构：一份 `board` 配 `roles: {input, output}` 两套角色，`run` / `export` 都按回路展开成两条结果（`id` 追加 `-input` / `-output`；`project` 缺省时目录名随之分裂，见上节）。
 
-输入规格：`ic / input_caps / sw_net / vin_net / gnd_net`；输出规格：`ic / inductor / out_caps / sw_net / vout_net / gnd_net`。`expect` 字段在入口剥离，不参与计算。
+**roles 只填位号，不填网络名。** 芯片、电容、电感按位号给出，网络由位号在板模型上反查：
+
+| 回路 | 必填位号 | 可选覆盖 |
+| --- | --- | --- |
+| 输入 | `ic`、`caps`（输入电容位号列表）、`inductor`（SW 反查的关系法参照，与 `sw_net` 二选一） | `vin_net` / `gnd_net` / `sw_net`，反查不唯一时才显式指定 |
+| 输出 | `ic`、`inductor`、`caps`（输出电容位号列表） | `vout_net` / `gnd_net` / `sw_net`，反查不唯一时才显式指定 |
+
+输入侧 `inductor` 仅作 SW 网络反查的参照，不进入输入回路的段/桥接计算；与显式 `sw_net` 二选一，二者都不给时按 `invalid_input` 报错。位号级写法样板见 `examples/roles_opt_board.json`（只含位号，不含板厚与网络名；该文件是格式样板，公开仓无 EDA 后端时不能直接 `--in` 跑）。
+
+**平铺 case 写位号级，`kind` 必填。** `caps` 在输入和输出两侧同名，本身不携带方向，工具没法从位号反推这条 case 属于哪一侧。两种写法二选一：
+
+- 单条平铺 case：显式给 `"kind": "input"` 或 `"kind": "output"`
+- 一份板配两套角色：`roles: {input: {...}, output: {...}}`（`examples/` 的写法，展开时自动带上类型）
+
+两条都不给、又没有旧键或网络名作线索时，这条 case 只能按输入处理；写成输出回路会收到一句指向 `vin_net` 的报错，别被它带偏去查 VIN。
+
+`board_thickness_mm`（板厚 mm）由后端从板叠层（stackup）换算带出，roles 不填；取值链为显式参数 → `board.board_thickness_mm` → 缺省 0.0。过孔数 > 0 而板厚缺失（≤0）时，结果置 `thickness_missing=True` 交上游标记，不静默按 0 板厚计算垂直段。旧键 `input_caps` / `out_caps` 继续直接可读；网络名反查为零或多个候选无法唯一确定时，按 `invalid_input` 报错并点名缺什么；位号在板模型中找不到按 `missing_anchor` 报错。`expect` 字段在入口剥离，不参与计算。
+
+### 板模型从哪来
+
+`board`（`components / pads / lines / vias / pours`）是工具从 EDA 工程导出的**归一化中间态**，不需要人手造：一块板的铺铜轮廓就有上百个点。本仓只消费这份中间态；工程到板模型的读取适配层属于平台耦合部分，不在本仓（见文末注脚）。
+
+- 主入口是 `--project <工程> --roles roles.json` 工程 + 位号角色；`--in` case 文件保留为底层兼容入口（供 CI / 离线复现 / 第三方集成）。
+- 工程入口已可用：`<工程>` 认工程名（后端枚举解析，同名多命中命令行列候选、选序号）、工程 uuid、dump JSON 路径。本仓默认不内置 EDA 后端，需在适配侧注册后接入，未注册时给出可读报错。
 
 ### 输出契约
 

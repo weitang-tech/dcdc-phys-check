@@ -55,6 +55,29 @@ ROLES_OUT = {"ic": "U1", "inductor": "L1", "out_caps": ["C1"], "sw_net": "SW",
              "vout_net": "VOUT", "gnd_net": "GND"}
 
 
+def _multi_board() -> dict:
+    """多脚芯片板：U1 除 VIN/SW/GND 外带 VCC/$1N4，模拟真板多脚情形。"""
+    return {
+        "components": [
+            {"designator": "U1", "pads": [
+                {"number": "2", "net": "VIN", "x": 0.0, "y": 0.0},
+                {"number": "3", "net": "SW", "x": 2.5, "y": 0.0},
+                {"number": "4", "net": "GND", "x": 5.0, "y": 0.0},
+                {"number": "7", "net": "VCC", "x": 7.5, "y": 0.0},
+                {"number": "1", "net": "$1N4", "x": 10.0, "y": 0.0}]},
+            {"designator": "C1", "pads": [
+                {"number": "2", "net": "VIN", "x": 0.0, "y": 10.0},
+                {"number": "1", "net": "GND", "x": 5.0, "y": 10.0}]},
+            {"designator": "L1", "pads": [
+                {"number": "2", "net": "SW", "x": 2.5, "y": 2.5},
+                {"number": "1", "net": "VOUT", "x": 5.0, "y": 2.5}]}],
+        "lines": [
+            {"net": "VIN", "layer": "1", "width": 1.0, "x1": 0.0, "y1": 10.0, "x2": 0.0, "y2": 0.0},
+            {"net": "GND", "layer": "1", "width": 1.0, "x1": 5.0, "y1": 0.0, "x2": 5.0, "y2": 10.0}],
+        "vias": [], "pours": [],
+    }
+
+
 def _output_board() -> dict:
     return {
         "components": [
@@ -354,6 +377,25 @@ class TestG1HotLoop(unittest.TestCase):
         self.assertTrue(res["ok"], res.get("note"))
         self.assertIn("C2", res["note"])
         self.assertEqual(res["cap"], "C1")
+
+    def test_input_sw_relation_via_inductor(self):
+        # P0-1：input 带电感参照，关系法 IC∩L1 反查 SW；多脚芯片排除法不唯一也能过。
+        des = g1_hot_loop.analyze(
+            _multi_board(),
+            {"kind": "input", "ic": "U1", "inductor": "L1", "input_caps": ["C1"]})
+        self.assertTrue(des["ok"], des.get("note"))
+
+    def test_input_sw_exclusion_not_unique_degrades(self):
+        # A8：无电感参照、排除法剩余不唯一 → invalid_input，note 点名"补 inductor
+        # 或显式 sw_net"，并列出候选网络。
+        board = _multi_board()
+        board["components"] = [c for c in board["components"] if c["designator"] != "L1"]
+        res = g1_hot_loop.analyze(board, {"kind": "input", "ic": "U1", "input_caps": ["C1"]})
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["error"], "invalid_input")
+        self.assertIn("inductor", res["note"])
+        self.assertIn("sw_net", res["note"])
+        self.assertIn("VCC", res["note"])
 
 
 if __name__ == "__main__":

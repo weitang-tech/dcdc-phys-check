@@ -1,0 +1,13 @@
+{
+  "project": "OPT-BOARD",
+  "input": {
+    "ic": "U1",
+    "inductor": "L1",
+    "caps": ["C1", "C2"]
+  },
+  "output": {
+    "ic": "U1",
+    "inductor": "L1",
+    "caps": ["C6", "C7"]
+  }
+}

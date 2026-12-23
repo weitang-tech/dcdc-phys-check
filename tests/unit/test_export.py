@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import csv
+import json
 import sys
 import tempfile
 import unittest
@@ -45,7 +46,7 @@ def _result(kind="output", cap="C6", loop=12.0, area=13.3, blocked=None,
 class TestExport(unittest.TestCase):
     def test_rows_primary_plus_candidates(self):
         res = _result(candidates=[_cand(), _cand("C8", area=None, err="self_intersecting")])
-        rows = ex.rows_from_result("OPT2", "U1", res)
+        rows = ex.rows_from_result("OPT2", "OPT2", "U1", res)
         self.assertEqual(len(rows), 3)
         self.assertEqual(rows[0]["role"], "primary")
         self.assertEqual(rows[0]["cap"], "C6")
@@ -65,7 +66,7 @@ class TestExport(unittest.TestCase):
 
     def test_attach_figures_primary_only(self):
         res = _result(candidates=[_cand()])
-        rows = ex.rows_from_result("OPT2", "U1", res)
+        rows = ex.rows_from_result("OPT2", "OPT2", "U1", res)
         ex.attach_figures(rows)
         # 文件名只含 DCDC/类型/电容，工程名由目录承载
         self.assertEqual(rows[0]["figure"], "U1_output_C6.svg")
@@ -74,7 +75,7 @@ class TestExport(unittest.TestCase):
     def test_failed_side_still_row(self):
         res = _result(ok=False, cap=None, loop=None, area=None,
                       error="disconnected_loop", note="回路铜路径不连通")
-        rows = ex.rows_from_result("REF", "U1", res)
+        rows = ex.rows_from_result("REF", "REF", "U1", res)
         self.assertEqual(len(rows), 1)
         row = rows[0]
         self.assertEqual(row["status"], "error")
@@ -85,7 +86,7 @@ class TestExport(unittest.TestCase):
 
     def test_manifest_keys_and_projects(self):
         res = _result(candidates=[_cand()])
-        rows = ex.rows_from_result("OPT2", "U1", res)
+        rows = ex.rows_from_result("OPT2", "OPT2", "U1", res)
         ex.attach_figures(rows)
         man = ex.build_manifest("OPT2", rows)
         self.assertEqual(man["schema_version"], ex.SCHEMA_VERSION)
@@ -98,7 +99,7 @@ class TestExport(unittest.TestCase):
 
     def test_csv_flat_columns(self):
         res = _result(kind="input", candidates=[_cand()])
-        rows = ex.rows_from_result("REF", "U1", res)
+        rows = ex.rows_from_result("REF", "REF", "U1", res)
         ex.attach_figures(rows)
         with tempfile.TemporaryDirectory() as td:
             csv_path = Path(td) / "metrics.csv"
@@ -115,6 +116,35 @@ class TestExport(unittest.TestCase):
         self.assertEqual(len(data), 2)
         # 空面积候选对应行面积列留空
         self.assertIn("loop_area_mm2", cols)
+
+    def test_A9_csv_json_scalar_columns_match(self):
+        # A9：metrics.csv 与 metrics.json 标量列一一对应，project_name 两处同值。
+        res = _result(kind="output", candidates=[_cand()])
+        rows = ex.rows_from_result("/path/to/OPT-BOARD", "OPT-BOARD", "U1", res)
+        ex.attach_figures(rows)
+        with tempfile.TemporaryDirectory() as td:
+            pdir = Path(td) / "OPT-BOARD"
+            pdir.mkdir()
+            ex.write_project_outputs("/path/to/OPT-BOARD", rows, pdir)
+            j = json.loads((pdir / "metrics.json").read_text(encoding="utf-8"))
+            with (pdir / "metrics.csv").open(encoding="utf-8-sig", newline="") as fh:
+                reader = csv.DictReader(fh)
+                cols = reader.fieldnames
+                csv_rows = list(reader)
+        jrow = j["rows"][0]
+        self.assertEqual(jrow["project_name"], "OPT-BOARD")
+        self.assertIn("project_name", cols)
+        self.assertEqual(jrow["project_name"], csv_rows[0]["project_name"])
+        for f in ex._CSV_FIELDS:
+            self.assertIn(f, cols, f"CSV 缺列 {f}")
+
+    def test_A10_group_by_display_name(self):
+        # A10：目录分组用显示名，完整标识留在行表 project 字段。
+        res = _result()
+        rows = ex.rows_from_result("uuid-12345678", "OPT-BOARD", "U1", res)
+        groups = ex.group_by_project(rows)
+        self.assertEqual(list(groups.keys()), ["OPT-BOARD"])
+        self.assertEqual(groups["OPT-BOARD"][0]["project"], "uuid-12345678")
 
 
 if __name__ == "__main__":

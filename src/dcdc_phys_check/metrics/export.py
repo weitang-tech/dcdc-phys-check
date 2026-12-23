@@ -26,7 +26,7 @@ _BRIDGE_LABELS = {"input": ("ic", "cap"), "output": ("ind", "cap")}
 
 # CSV 标量列（segments/bridges 另行展开成列）。
 _CSV_FIELDS = [
-    "project", "dcdc", "kind", "cap", "role", "cap_value",
+    "project", "project_name", "dcdc", "kind", "cap", "role", "cap_value",
     "loop_path_mm", "loop_area_mm2", "loop_via_count", "copper_mm",
     "via_vdrop_mm", "board_thickness_mm", "thickness_missing",
     "status", "error", "note", "area_err",
@@ -61,11 +61,12 @@ def _bridge_dict(kind: Optional[str], result: Dict[str, Any]) -> Dict[str, float
     return br
 
 
-def _row(project: str, dcdc: str, kind: Optional[str], role: str,
+def _row(project: str, project_name: str, dcdc: str, kind: Optional[str], role: str,
          cap: Optional[str], cap_value: Optional[str], result: Dict[str, Any],
          area_err: Optional[str], status: str) -> Dict[str, Any]:
     return {
         "project": project,
+        "project_name": project_name,
         "dcdc": dcdc,
         "kind": kind,
         "cap": cap,
@@ -90,7 +91,8 @@ def _row(project: str, dcdc: str, kind: Optional[str], role: str,
     }
 
 
-def rows_from_result(project: str, dcdc: str, result: Dict[str, Any]) -> List[Dict[str, Any]]:
+def rows_from_result(project: str, project_name: str, dcdc: str,
+                     result: Dict[str, Any]) -> List[Dict[str, Any]]:
     """把一条 analyze 结果展开为 primary 行 + 候选行。
 
     失败侧也出行记录，数值字段置 null，error/note 标明。
@@ -98,12 +100,12 @@ def rows_from_result(project: str, dcdc: str, result: Dict[str, Any]) -> List[Di
     kind = result.get("kind")
     status = "ok" if result.get("ok") else "error"
     rows: List[Dict[str, Any]] = [
-        _row(project, dcdc, kind, "primary", result.get("cap"),
+        _row(project, project_name, dcdc, kind, "primary", result.get("cap"),
              result.get("cap_value"), result, None, status)
     ]
     for c in result.get("candidates", []):
         c_status = "ok" if c.get("loop_area_mm2") is not None else "error"
-        rows.append(_row(project, dcdc, kind, "candidate", c.get("cap"),
+        rows.append(_row(project, project_name, dcdc, kind, "candidate", c.get("cap"),
                          c.get("cap_value"), c, c.get("area_err"), c_status))
     return rows
 
@@ -130,7 +132,7 @@ def attach_figures(rows: List[Dict[str, Any]]) -> None:
 def group_by_project(rows: List[Dict[str, Any]]) -> Dict[str, List[Dict[str, Any]]]:
     groups: Dict[str, List[Dict[str, Any]]] = {}
     for r in rows:
-        groups.setdefault(r["project"], []).append(r)
+        groups.setdefault(r["project_name"], []).append(r)
     return groups
 
 
@@ -209,11 +211,16 @@ def write_project_outputs(project: str, rows: List[Dict[str, Any]],
 
 
 def write_outputs(rows: List[Dict[str, Any]], out_dir: Path) -> Dict[str, Any]:
-    """按工程分组落盘：各工程自包含目录，旧套产物归档到时间戳子目录。"""
+    """按工程分组落盘：各工程自包含目录，旧套产物归档到时间戳子目录。
+
+    目录名取 ``project_name``（短名 / stem / uuid 前 8 位）；行表与 manifest
+    保留完整 ``project`` 标识（路径 / uuid），不进目录名。
+    """
     out = Path(out_dir)
     timestamp = new_timestamp()
     groups = group_by_project(rows)
-    for project, prows in groups.items():
-        pdir = prepare_project(out, project, timestamp)
+    for pname, prows in groups.items():
+        project = prows[0]["project"]
+        pdir = prepare_project(out, pname, timestamp)
         write_project_outputs(project, prows, pdir)
     return {"projects": sorted(groups.keys())}

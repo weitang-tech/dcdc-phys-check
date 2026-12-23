@@ -349,6 +349,33 @@ def _infer_gnd(ic_nets: List[str], cap_net_sets: List[List[str]]) -> Optional[st
     return None
 
 
+def _infer_sw_net(ic_nets: List[str], ind_nets: List[str], roles: Dict[str, Any],
+                  ic_des: str, ind_des: str) -> Tuple[Optional[str], Optional[str], Optional[str]]:
+    """sw_net 反查：关系法（IC ∩ 电感）优先，拿不到再退回排除法（IC 去 vin/gnd）。
+
+    返回 ``(net, error, note)``；命中时 error/note 为 None。关系法交集不唯一、
+    排除法剩余不唯一时均交回上层按 ``invalid_input`` 报错，并在 note 说明候选。
+    """
+    if ind_nets:
+        common = set(ic_nets) & set(ind_nets)
+        if len(common) == 1:
+            return next(iter(common)), None, None
+        if len(common) > 1:
+            return None, E_INVALID_INPUT, (
+                f"sw_net 反查失败：{ic_des} 与电感 {ind_des} 共有网络无法唯一确定"
+                f"（候选 {sorted(common)}），请显式指定 sw_net")
+    rest = [n for n in ic_nets if n not in (roles["vin_net"], roles["gnd_net"])]
+    if len(rest) == 1:
+        return rest[0], None, None
+    if ind_nets:
+        note = (f"sw_net 反查失败：{ic_des} 芯片网络无法唯一确定"
+                f"（候选 {rest}），请显式指定 sw_net")
+    else:
+        note = (f"sw_net 反查失败：未给 inductor，{ic_des} 去掉 VIN/GND 后仍剩多个网络"
+                f"（候选 {rest}）；请补 inductor 作参照，或显式指定 sw_net")
+    return None, E_INVALID_INPUT, note
+
+
 def _normalize_roles(board: Dict[str, Any], roles: Dict[str, Any], kind: str
                      ) -> Tuple[Dict[str, Any], Optional[str], Optional[str]]:
     """位号级 roles 归一化：新键映射 + 器件预检 + 网络反查。
@@ -377,15 +404,15 @@ def _normalize_roles(board: Dict[str, Any], roles: Dict[str, Any], kind: str
         return r, E_MISSING_ANCHOR, f"找不到芯片器件：{ic_des}"
     _, ic_nets = _comp_net_set(board, ic_des)
 
-    # 电感位号预检（输出回路）
-    ind_des = str(r.get("inductor") or "") if kind == "output" else ""
+    # 电感位号预检：output 回路必需；input 可选，给了则作为 sw 反查的关系法参照。
+    ind_des = str(r.get("inductor") or "")
     ind_nets: List[str] = []
-    if kind == "output":
-        if not ind_des:
-            return r, E_INVALID_INPUT, "未指定电感器件位号 inductor"
+    if ind_des:
         if _find_comp(board, ind_des) is None:
             return r, E_MISSING_ANCHOR, f"找不到电感器件：{ind_des}"
         _, ind_nets = _comp_net_set(board, ind_des)
+    elif kind == "output":
+        return r, E_INVALID_INPUT, "未指定电感器件位号 inductor"
 
     # 电容位号预检：剔除板模型中不存在的位号并提示，不拖垮其余候选
     raw_caps = r.get(cap_key) or []
@@ -433,21 +460,17 @@ def _normalize_roles(board: Dict[str, Any], roles: Dict[str, Any], kind: str
             r["vin_net"] = next(iter(common))
         sw = r.get("sw_net")
         if not sw:
-            rest = [n for n in ic_nets if n not in (r["vin_net"], gnd)]
-            if len(rest) != 1:
-                return r, E_INVALID_INPUT, (
-                    f"sw_net 反查失败：{ic_des} 芯片网络无法唯一确定"
-                    f"（候选 {rest}），请显式指定 sw_net")
-            r["sw_net"] = rest[0]
+            net, err, note = _infer_sw_net(ic_nets, ind_nets, r, ic_des, ind_des)
+            if err:
+                return r, err, note
+            r["sw_net"] = net
     else:
         sw = r.get("sw_net")
         if not sw:
-            common = set(ic_nets) & set(ind_nets)
-            if len(common) != 1:
-                return r, E_INVALID_INPUT, (
-                    f"sw_net 反查失败：{ic_des} 与电感 {ind_des} 共有网络无法唯一确定"
-                    f"（候选 {sorted(common)}），请显式指定 sw_net")
-            r["sw_net"] = next(iter(common))
+            net, err, note = _infer_sw_net(ic_nets, ind_nets, r, ic_des, ind_des)
+            if err:
+                return r, err, note
+            r["sw_net"] = net
         vout = r.get("vout_net")
         if not vout:
             ind_rest = [n for n in ind_nets if n != r["sw_net"]]
@@ -829,9 +852,16 @@ def _measure_candidate(board: Dict[str, Any], spec: Dict[str, Any],
 
 
 def _detect_kind(roles: Dict[str, Any]) -> str:
-    if "out_caps" in roles or "inductor" in roles or "vout_net" in roles:
+    # ① 显式 kind 字段优先；② 外层嵌套展开时已注入 kind；③ 最后按键推断。
+    if roles.get("kind") in ("input", "output"):
+        return roles["kind"]
+    if "out_caps" in roles or "vout_net" in roles:
         return "output"
-    return "input"
+    if "input_caps" in roles or "vin_net" in roles:
+        return "input"
+    # 新格式仅 caps 时按键不可靠：inductor 可为 input 反查参照，不作 output 强信号；
+    # 回路类型应由显式 kind 或外层嵌套给出。兜底：带 out 侧电容键才判 output。
+    return "output" if "out_caps" in roles else "input"
 
 
 def analyze(board: Dict[str, Any], roles: Dict[str, Any],

@@ -194,6 +194,21 @@ class TestCliProjectEntry(unittest.TestCase):
         self.assertTrue(res[0]["ok"], res[0].get("note"))
         self.assertEqual(res[0]["cap"], "C1")
 
+    def test_roles_project_name_without_thickness(self):
+        import tempfile
+        tmp = Path(tempfile.mkdtemp())
+        board = _norm_board("C1")
+        adapters.register_project_loader("test", lambda proj: board)
+        roles_path = self._roles_file(tmp, {
+            "project": "OPT-BOARD",
+            "input": {"ic": "U1", "caps": ["C1"]},
+            "output": {"ic": "U1", "inductor": "L1", "caps": ["C6"]}})
+        cases, _ = cli._cases_from_project("", str(roles_path))
+        self.assertEqual(cases[0]["project"], "OPT-BOARD")
+        for c in cases:
+            self.assertNotIn("board_thickness_mm", c)
+            self.assertNotIn("board_thickness_mm", c["roles"])
+
     def test_A6_in_and_project_mutex(self):
         # A6：--in 与 --project 同时给 → 参数错误（退出码 2）。
         class _Parser:
@@ -213,6 +228,32 @@ class TestCliProjectEntry(unittest.TestCase):
         args = argparse.Namespace(in_path="", project="OPT", roles_path="")
         with self.assertRaises(SystemExit):
             cli._load_source(args, _Parser())
+
+    def test_project_display_name_fallback(self):
+        # 目录名回退：roles.project → 路径 stem → uuid 前 8 位；完整标识保留进 project。
+        import tempfile
+        tmp = Path(tempfile.mkdtemp())
+        board = _norm_board("C1")
+        adapters.register_project_loader("t", lambda p: board)
+        rp = tmp / "roles1.json"
+        rp.write_text(json.dumps({"project": "OPT3", "input": {"ic": "U1", "caps": ["C1"]},
+                                  "output": {"ic": "U1", "inductor": "L1", "caps": ["C6"]}}),
+                      encoding="utf-8")
+        cases, _ = cli._cases_from_project("D:\\WTIT\\x\\opt3.eprj", str(rp))
+        self.assertEqual(cases[0]["project_name"], "OPT3")
+        self.assertEqual(cases[0]["id"], "OPT3-input")
+        self.assertEqual(cases[0]["project"], "D:\\WTIT\\x\\opt3.eprj")
+        # A10：output 分支 id 为 <显示名>-output，不出现固定 board-output
+        self.assertTrue(any(c["id"] == "OPT3-output" for c in cases))
+        self.assertFalse(any(c["id"].startswith("board-") for c in cases))
+
+        rp2 = tmp / "roles2.json"
+        rp2.write_text(json.dumps({"input": {"ic": "U1", "caps": ["C1"]}}), encoding="utf-8")
+        cases2, _ = cli._cases_from_project("D:\\WTIT\\x\\opt3.eprj", str(rp2))
+        self.assertEqual(cases2[0]["project_name"], "opt3")
+
+        cases3, _ = cli._cases_from_project("74ad278c29f4444d924957c9415bdab8", str(rp2))
+        self.assertEqual(cases3[0]["project_name"], "74ad278c")
 
 
 if __name__ == "__main__":

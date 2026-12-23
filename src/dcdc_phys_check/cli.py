@@ -36,7 +36,9 @@ def _expand_case(case: dict) -> list:
         for kind in ("input", "output"):
             if isinstance(roles.get(kind), dict):
                 c = {k: v for k, v in case.items() if k != "roles"}
-                c["roles"] = roles[kind]
+                inner = dict(roles[kind])
+                inner["kind"] = kind  # 外层嵌套显式标注回路类型，免按键推断
+                c["roles"] = inner
                 c["id"] = f"{base_id}-{kind}"
                 expanded.append(c)
         return expanded
@@ -65,16 +67,35 @@ def _cases_from_file(in_path: str) -> tuple:
     return _expand_cases(data), Path(in_path).resolve().parent
 
 
+def _project_display_name(project: str, roles_data: dict) -> str:
+    """目录显示名回退：roles.project → 工程路径 stem → uuid 前 8 位。"""
+    if roles_data.get("project"):
+        return str(roles_data["project"])
+    p = Path(project)
+    if p.suffix:
+        return p.stem
+    return str(project)[:8]
+
+
 def _cases_from_project(project: str, roles_path: str) -> tuple:
     """``--project`` 入口：工程经注册后端转 board，配合 roles.json 装配 cases。
 
     返回 (平铺 cases, 基准目录)；工程后端缺失 / 返回非法时抛适配层错误。
+    完整路径 / uuid 保留进 ``project`` 供日志与 manifest；目录名走 ``project_name``。
     """
     board = adapters.load_project(project)
     data = json.loads(Path(roles_path).read_text(encoding="utf-8"))
     roles = {k: v for k, v in (("input", data.get("input")),
                                 ("output", data.get("output"))) if v}
-    case = {"project": project or data.get("project"), "board": board, "roles": roles}
+    display = _project_display_name(project, data)
+    case = {
+        "project": project or data.get("project"),
+        "project_name": display,
+        "id": display,
+        "board": board,
+        "roles": roles,
+    }
+    # 板厚由后端从板叠层（stackup）换算带出，roles 不再填板厚
     return _expand_case(case), Path(roles_path).resolve().parent
 
 
@@ -167,15 +188,16 @@ def export_cases(cases: list, base_dir: Path, out_dir: str) -> int:
         thickness = case.get("board_thickness_mm") or roles.get("board_thickness_mm")
         res = g1_hot_loop.analyze(board, roles, thickness_mm=thickness)
         project = case.get("project") or case.get("id") or "board"
+        pname = case.get("project_name") or project
         dcdc = roles.get("ic")
-        rows.extend(export_mod.rows_from_result(project, dcdc, res))
+        rows.extend(export_mod.rows_from_result(project, pname, dcdc, res))
         if res.get("ok"):
             fig = export_mod.figure_name(dcdc, res.get("kind"), res.get("cap"))
-            fig_jobs.append((project, fig, board, res, roles))
+            fig_jobs.append((pname, fig, board, res, roles))
     export_mod.attach_figures(rows)
     manifest = export_mod.write_outputs(rows, out)
-    for project, fig, board, res, roles in fig_jobs:
-        pdir = export_mod.project_dir(out, project)
+    for pname, fig, board, res, roles in fig_jobs:
+        pdir = export_mod.project_dir(out, pname)
         pdir.mkdir(parents=True, exist_ok=True)
         svg = board_svg.render_board_loop(board, res, inductor=roles.get("inductor"))
         (pdir / fig).write_text(svg, encoding="utf-8")

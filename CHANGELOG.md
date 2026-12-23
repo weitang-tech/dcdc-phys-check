@@ -2,6 +2,19 @@
 
 格式：`版本 · 日期 · 内容`。规则集改动单独标注，因为改规则会影响已发布结论的可比性。
 
+## v0.5.0 · 2026-12-22 · 输入形态收敛位号级 + 工程入口骨架
+
+- `roles` 收敛位号级：`ic` / `caps` / `inductor` 按位号声明，网络由位号在板模型上反查；`vin_net` / `gnd_net` / `sw_net` / `vout_net` 降为反查不唯一时的可选覆盖；旧键 `input_caps` / `out_caps` 继续透传可读
+- 反查失败分类：位号在板模型中找不到按 `missing_anchor`，反查为零或多个候选无法唯一确定按 `invalid_input`，报错点名缺什么；无交集电容候选级跳过并留 note，不拖垮其余
+- CLI 预留 `--project` / `--roles` 工程入口骨架，与 `--in` 互斥；新增可插拔工程加载协议 `adapters`（注册点 + `load(project) -> board`），公开仓注册表默认为空、无后端给可读报错，EDA 后端隔离在适配侧注册
+- 板厚取值链补 `None` 兜底；度量口径与数值一行不动，`examples/expected` 不重算
+- README 输入口径同步：板模型标注为工具从工程导出的中间态、不需手写；`--in` 定位为底层兼容入口
+- `sw_net` 反查改关系法优先（`ic ∩ inductor`），输入回路可带 `inductor` 作同一参照；拿不到电感参照退回排除法，不唯一按 `invalid_input` 降级报错
+- 回路类型推断优先级：显式 `kind` → 外层嵌套展开注入 → 按键推断（`input_caps` 优先），修 `input + inductor` 被误判输出
+- 出口目录名与工程标识解耦：目录名回退 `roles.project` → 路径 stem → uuid 前 8 位；完整路径 / uuid 保留进行表与 manifest，不进目录名；case 补 `id` 回退
+- 输入侧 `inductor` 升为 SW 反查参照（与 `sw_net` 二选一），仅作反查、不进入输入回路段/桥接；无电感参照且排除法不唯一时，`invalid_input` 报错点名"补 inductor 或显式 sw_net"并列候选
+- 出口 `metrics.csv` 补 `project_name` 列，与 `metrics.json` 标量列一一对应；新增 `examples/roles_opt_board.json` 位号级样板（只含位号与板厚，不含网络名）
+
 ## v0.4.0 · 2026-12-22 · 出口按工程自包含目录 + 纯图全貌图
 
 - `export` 出口改为单工程自包含目录：`<project>/metrics.json|metrics.csv|manifest.json` + 本工程主回路 SVG；跨工程合成表交上游，内核不持有跨工程状态、不合并
